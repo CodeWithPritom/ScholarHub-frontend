@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Dna, ArrowRight, Activity, Users, Database, Globe, Megaphone, X, Play, Brain, CheckCircle2, Server, MessageSquare, Smartphone, Monitor, Zap, ChevronLeft, ChevronRight, ChevronDown, Book, Atom, Sparkles, Shield, Timer, GraduationCap, AlertTriangle, Eye, BookOpen, Layers, Cpu } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import logo from '../assets/images/logo.png'
-import aigniteSticker from '../assets/built-for-aignite.png'
 import Footer from '../Footer'
 import Navbar from '../components/Navbar'
 import Testimonials from '../components/Testimonials'
@@ -268,15 +267,6 @@ const LandingPage = ({ user, profile, liveUsersCount, totalMembersCount, onLogou
           className="w-full max-w-7xl mx-auto px-6 text-center"
         >
           <motion.div variants={itemVariants} className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
-            {/* Built for AIgnite Buildathon Badge */}
-            <div className="inline-flex items-center p-1 bg-white/90 border border-[#E5E5DF] rounded-2xl shadow-xs">
-              <img 
-                src={aigniteSticker} 
-                alt="Built For Ostad Presents YUNet AIgnite Buildathon 2026" 
-                className="h-8 sm:h-9 w-auto object-contain"
-                title="Built For Ostad Presents YUNet AIgnite Buildathon 2026"
-              />
-            </div>
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-black uppercase tracking-widest backdrop-blur-md">
               <Globe size={14} /> Phase 5 Deployment Active
             </div>

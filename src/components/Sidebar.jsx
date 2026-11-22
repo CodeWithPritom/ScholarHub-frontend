@@ -9,7 +9,6 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import logo from '../assets/images/logo.png';
-import aigniteSticker from '../assets/built-for-aignite.png';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
 
 const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, user, profile }) => {
@@ -543,18 +542,6 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
               </div>
             )}
           </div>
-
-          {/* Buildathon Sticker Badge inside expanded Sidebar */}
-          {!collapsed && (
-            <div className="p-3 mx-4 mb-4 bg-slate-50/90 border border-slate-200/90 rounded-xl hidden lg:flex flex-col items-center justify-center text-center shadow-xs">
-              <img 
-                src={aigniteSticker} 
-                alt="Built For Ostad Presents YUNet AIgnite Buildathon 2026" 
-                className="w-full h-auto object-contain rounded-lg"
-                title="Built For Ostad Presents YUNet AIgnite Buildathon 2026"
-              />
-            </div>
-          )}
 
         </aside>
 
