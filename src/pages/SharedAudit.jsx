@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -386,13 +386,7 @@ export const SharedAudit = ({ user: propUser, onLogout }) => {
     }
   }, [propUser]);
 
-  useEffect(() => {
-    if (shareToken) {
-      fetchSharedAudit();
-    }
-  }, [shareToken, currentUser]);
-
-  const fetchSharedAudit = async () => {
+  const fetchSharedAudit = useCallback(async () => {
     setLoading(true);
     setError(null);
     const controller = new AbortController();
@@ -427,7 +421,13 @@ export const SharedAudit = ({ user: propUser, onLogout }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [shareToken]);
+
+  useEffect(() => {
+    if (shareToken) {
+      fetchSharedAudit();
+    }
+  }, [shareToken, currentUser, fetchSharedAudit]);
 
   const handleForkAudit = async () => {
     if (!user) {
@@ -435,6 +435,8 @@ export const SharedAudit = ({ user: propUser, onLogout }) => {
       navigate(`/auth?redirect=/shared/${shareToken}`);
       return;
     }
+
+    const { title, workflow, papers, chat_history, research_map } = auditData || {};
 
     setIsForking(true);
     try {

@@ -406,28 +406,7 @@ export const VisualDispatcher = React.memo(({ payload, rawJson, onSourceClick })
   }
 
   // Filter out invalid phantom blocks (e.g. JSON with only theme/style and no nodes/edges/engine)
-  const isPhantomThemeBlock = !engine && !type && !viz?.nodes && !viz?.edges && !config?.nodes && !config?.edges && (viz?.theme || viz?.style || typeof viz !== 'object');
-  if (isPhantomThemeBlock || !parsedPayload) {
-    return null;
-  }
-
-  const isTable = engine === 'markdown' || engine === 'table';
-  const headerInfo = getHeaderInfo(engine);
-
-  const handleCopyData = () => {
-    try {
-      let copyText = '';
-      if (typeof config === 'string') {
-        copyText = config;
-      } else {
-        copyText = JSON.stringify(config, null, 2);
-      }
-      navigator.clipboard.writeText(copyText);
-      toast.success('Copied visualization data to clipboard!');
-    } catch (e) {
-      toast.error('Failed to copy data.');
-    }
-  };
+  const isPhantomThemeBlock = Boolean(parsedPayload) && !engine && !type && !viz?.nodes && !viz?.edges && !config?.nodes && !config?.edges && (viz?.theme || viz?.style || typeof viz !== 'object');
 
   const renderContent = (expanded = false) => {
     switch (engine) {
@@ -505,28 +484,27 @@ export const VisualDispatcher = React.memo(({ payload, rawJson, onSourceClick })
     );
   }
 
-  if (!parsedPayload) {
-    return (
-      <div className="w-full h-full min-h-[400px] aspect-video max-h-[550px] bg-slate-50/50 rounded-2xl border border-slate-200/60 flex flex-col items-center justify-center gap-3 text-slate-400 p-6 text-center my-3">
-        <span className="text-2xl">⚠️</span>
-        <span className="text-xs font-black uppercase tracking-widest text-slate-500">Visualization Context too complex</span>
-        <span className="text-[10px] text-slate-400 max-w-xs font-semibold leading-relaxed">
-          The dataset or query complexity exceeds current visualization matrix limits. Please try a simpler comparative prompt.
-        </span>
-        <button
-          onClick={() => {
-            setIsLoading(true);
-            setRenderKey(k => k + 1);
-            setTimeout(() => setIsLoading(false), 400);
-          }}
-          className="mt-2 px-3.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-extrabold shadow-2xs hover:bg-slate-50 transition-colors flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw size={13} className="text-slate-500" />
-          <span>🔄 Force Re-render</span>
-        </button>
-      </div>
-    );
+  if (isPhantomThemeBlock || !parsedPayload) {
+    return null;
   }
+
+  const isTable = engine === 'markdown' || engine === 'table';
+  const headerInfo = getHeaderInfo(engine);
+
+  const handleCopyData = () => {
+    try {
+      let copyText = '';
+      if (typeof config === 'string') {
+        copyText = config;
+      } else {
+        copyText = JSON.stringify(config, null, 2);
+      }
+      navigator.clipboard.writeText(copyText);
+      toast.success('Copied visualization data to clipboard!');
+    } catch (e) {
+      toast.error('Failed to copy data.');
+    }
+  };
 
   return (
     <>

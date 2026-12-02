@@ -857,7 +857,7 @@ const Cart = ({ user, profile }) => {
               {/* Action Buttons */}
               <div className="space-y-2.5">
                 <button
-                  onClick={executeConfirmedOrder}
+                  onClick={executeFreeAutoUpgrade}
                   disabled={isPlacingOrder}
                   className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-60"
                 >

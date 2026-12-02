@@ -924,8 +924,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     isRequesting.current = false;
     setIsAnalyzing(false);
     setSearchStatus('');
-    if (thinkingTimerRef.current) {
-      clearInterval(thinkingTimerRef.current);
+    if (thinkingIntervalRef.current) {
+      clearInterval(thinkingIntervalRef.current);
+      thinkingIntervalRef.current = null;
     }
     setMessages(prev => prev.map(m => m.isStreaming ? { ...m, isStreaming: false } : m));
     toast.info('AI generation stopped by user. No additional tokens deducted.');
@@ -2433,8 +2434,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
             ...prev.filter(m => !m.content?.includes('Resuming analysis for:')),
             { role: 'assistant', content: "Database-এ আপনার প্রম্পট/কোয়েরি অনুযায়ী কোনো প্রাসঙ্গিক তথ্য বা গবেষণা পেপার পাওয়া যায়নি। দয়া করে ভিন্ন বা কিছুটা সুনির্দিষ্ট কি-ওয়ার্ড দিয়ে চেষ্টা করুন।" }
           ]);
+          isRequestInFlight.current = false;
+          isRequesting.current = false;
           setIsAnalyzing(false);
           setSearchStatus('');
+          sessionStorage.removeItem('is_pending_analysis');
+          sessionStorage.removeItem('pending_query');
           return;
         }
 
@@ -2674,7 +2679,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${sessionToken}`,
             'X-Device-ID': deviceId,
-            'X-Research-Effort': researchEffort
+            'X-Research-Effort': researchEffort,
+            ...(sessionId ? { 'X-Session-ID': sessionId } : {})
           },
           signal: controller.signal,
           body: JSON.stringify({
@@ -2717,6 +2723,48 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         isStreaming: true
       };
 
+      const buildParsedAssistantMessage = (rawText) => {
+        // State routing: parse <thought> tags
+        const hasThoughtStart = rawText.includes('<thought>');
+        const hasThoughtEnd = rawText.includes('</thought>');
+
+        let updatedThoughts = '';
+        let updatedContent = rawText;
+
+        if (hasThoughtStart) {
+          if (hasThoughtEnd) {
+            const thoughtMatch = rawText.match(/<thought>([\s\S]*?)<\/thought>/);
+            if (thoughtMatch) {
+              updatedThoughts = thoughtMatch[1].trim();
+              updatedContent = rawText.split('</thought>')[1].trimStart();
+            }
+          } else {
+            updatedThoughts = rawText.split('<thought>')[1];
+            updatedContent = '';
+          }
+        }
+
+        // Parse suggestions if any
+        let finalContent = updatedContent;
+        let suggestions = null;
+        if (finalContent.includes('---SUGGESTIONS---')) {
+          const parts = finalContent.split('---SUGGESTIONS---');
+          finalContent = parts[0].trim();
+          const suggestionLines = parts[1].trim().split('\n');
+          suggestions = suggestionLines
+            .map(l => l.replace(/^[-*0-9.\s]+/, '').trim())
+            .filter(Boolean)
+            .slice(0, 3);
+        }
+
+        return {
+          ...newAssistantMessage,
+          content: finalContent,
+          rawThoughts: updatedThoughts,
+          suggestions: suggestions && suggestions.length === 3 ? suggestions : null
+        };
+      };
+
       setMessages(prev => [
         ...prev.filter(m => !m.content?.includes('Resuming analysis for:')),
         newAssistantMessage
@@ -2743,54 +2791,27 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
               isStreamFinished = true;
               break;
             }
+            let data = null;
             try {
-              const data = JSON.parse(dataStr);
+              data = JSON.parse(dataStr);
+            } catch {
+              data = null;
+            }
+            if (data) {
+              if (data.error) {
+                throw new Error(data.error);
+              }
+              if (data.credits_remaining !== undefined) {
+                notifyCreditsUpdated(data.credits_remaining);
+              }
               if (data.content) {
                 fullText += data.content;
               }
-            } catch (e) {}
+            }
           }
         }
         
-        // State routing: parse <thought> tags
-        const hasThoughtStart = fullText.includes('<thought>');
-        const hasThoughtEnd = fullText.includes('</thought>');
-        
-        let updatedThoughts = '';
-        let updatedContent = fullText;
-        
-        if (hasThoughtStart) {
-           if (hasThoughtEnd) {
-               const thoughtMatch = fullText.match(/<thought>([\s\S]*?)<\/thought>/);
-               if (thoughtMatch) {
-                   updatedThoughts = thoughtMatch[1].trim();
-                   updatedContent = fullText.split('</thought>')[1].trimStart();
-               }
-           } else {
-               updatedThoughts = fullText.split('<thought>')[1];
-               updatedContent = '';
-           }
-        }
-
-        // Parse suggestions if any
-        let finalContent = updatedContent;
-        let suggestions = null;
-        if (finalContent.includes('---SUGGESTIONS---')) {
-            const parts = finalContent.split('---SUGGESTIONS---');
-            finalContent = parts[0].trim();
-            const suggestionLines = parts[1].trim().split('\n');
-            suggestions = suggestionLines
-              .map(l => l.replace(/^[-*0-9.\s]+/, '').trim())
-              .filter(Boolean)
-              .slice(0, 3);
-        }
-        
-        newAssistantMessage = {
-          ...newAssistantMessage,
-          content: finalContent,
-          rawThoughts: updatedThoughts,
-          suggestions: suggestions && suggestions.length === 3 ? suggestions : null
-        };
+        newAssistantMessage = buildParsedAssistantMessage(fullText);
 
         const now = performance.now();
         if (now - lastStateDispatchTime > 60 || isStreamFinished) {
@@ -2804,14 +2825,35 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       if (streamLineBuffer.length > 0 && streamLineBuffer.startsWith('data: ')) {
         const dataStr = streamLineBuffer.substring(6).trim();
         if (dataStr !== '[DONE]') {
+          let data = null;
           try {
-            const data = JSON.parse(dataStr);
-            if (data.content) fullText += data.content;
-          } catch (e) {}
+            data = JSON.parse(dataStr);
+          } catch {
+            data = null;
+          }
+          if (data) {
+            if (data.error) {
+              throw new Error(data.error);
+            }
+            if (data.credits_remaining !== undefined) {
+              notifyCreditsUpdated(data.credits_remaining);
+            }
+            if (data.content) {
+              fullText += data.content;
+            }
+          }
         }
       }
 
-      newAssistantMessage.isStreaming = false;
+      if (!fullText.trim()) {
+        setMessages(prev => prev.filter(msg => msg.id !== tempId));
+        throw new Error('AI returned an empty response. Please try again.');
+      }
+
+      newAssistantMessage = {
+        ...buildParsedAssistantMessage(fullText),
+        isStreaming: false
+      };
       setMessages(prev => prev.map(msg => 
         msg.id === tempId ? newAssistantMessage : msg
       ));
@@ -3171,8 +3213,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     );
   };
 
-  const handleRemovePaper = (pmid) => {
-    setActivePapers(prev => prev.filter(p => p.pmid !== pmid));
+  const handleRemovePaper = (paperKey) => {
+    setActivePapers(prev => prev.filter((p, idx) => (p.pmid || p.id || idx) !== paperKey));
     toast.success('Paper removed from active context.');
   };
 
@@ -3620,7 +3662,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                   <div key={att.id || att.name || `att-${idx}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#F3F3EF] border border-[#E5E5DF] rounded-[8px] text-[10px] text-indigo-600 font-medium">
                                     <span className="font-bold truncate max-w-[130px]">{att.name}</span>
                                     <span className="text-[9px] text-slate-400">({att.pages || 1}p)</span>
-                                    {(att.chunks > 0 || att.figures > 0 || true) && (
+                                    {att.id && (
                                       <button
                                         type="button"
                                         onClick={() => openResearchGallery(att.id, att.name)}
@@ -4374,7 +4416,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                       onRemoveAttachment={handleRemoveAttachment}
                       toggleVoiceRecognition={toggleVoiceRecognition}
                       isListening={isListening}
-                      isAnalyzing={isAnalyzing || isRequesting.current}
+                      isAnalyzing={isAnalyzing}
                       onStopGeneration={handleStopGeneration}
                     />
                   </div>

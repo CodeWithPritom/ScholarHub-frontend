@@ -366,7 +366,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
 
     const userTier = (profile?.tier || profile?.current_tier || 'free').toLowerCase();
     if (mode === 'report' && userTier !== 'starter' && userTier !== 'pro') {
-      setShowStarterModal(true);
+      setStarterUnlockModalOpen(true);
       toast.info("Full Research Report generation is reserved for Starter and Pro members.");
       return;
     }
@@ -910,7 +910,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
             title: art.title,
             abstract: art.abstract || ''
           })),
-          portal: portal || 'universal'
+          portal: 'universal'
         }),
         signal: controller.signal
       });
@@ -1175,7 +1175,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
         },
         body: JSON.stringify({
           articles: articles.slice(0, userTier === 'pro' ? 15 : (userTier === 'starter' ? 10 : 5)).map(p => ({ title: p.title, abstract: p.abstract, url: p.url })),
-          portal: portal || 'universal'
+          portal: 'universal'
         }),
         signal: controller.signal
       });

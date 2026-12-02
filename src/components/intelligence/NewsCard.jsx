@@ -20,6 +20,7 @@ const NewsCard = ({ article, user }) => {
   const [currentOrigin, setCurrentOrigin] = useState(
     article?.origin || (article?.is_featured ? 'system' : article?.ai_summary ? 'user' : 'none')
   );
+  const [showAiInsight, setShowAiInsight] = useState(currentOrigin === 'system' || !!currentSummary);
 
   if (!article) return null;
 
@@ -38,8 +39,6 @@ const NewsCard = ({ article, user }) => {
     needs_ai = false,
     can_summarize = false
   } = article;
-
-  const [showAiInsight, setShowAiInsight] = useState(currentOrigin === 'system' || !!currentSummary);
 
   const handleSummarizeOnDemand = async () => {
     setSummarizing(true);

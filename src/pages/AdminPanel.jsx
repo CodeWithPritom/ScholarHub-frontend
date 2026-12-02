@@ -90,8 +90,8 @@ const SystemHealthMonitor = ({ apiFetch }) => {
                 <div className="text-xs font-bold text-slate-800">{m.friendly_name}</div>
                 <div className="text-[10px] text-slate-500">Uptime: <strong className="text-emerald-600">{m.custom_uptime_ratio}%</strong></div>
               </div>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${m.status === 2 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
-                {m.status === 2 ? 'Operational' : 'Issue'}
+              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${m?.status === 2 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                {m?.status === 2 ? 'Operational' : 'Issue'}
               </span>
             </div>
           ))}
@@ -1198,9 +1198,9 @@ const OrganizationsManagementSection = ({ apiFetch }) => {
                       {members.length} / {org.max_seats} Seats Used
                     </span>
                     <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase ${
-                      org.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      org?.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
                     }`}>
-                      {org.status}
+                      {org?.status || 'active'}
                     </span>
                     {org.days_remaining !== undefined && (
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
@@ -1997,23 +1997,38 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     setLoadingDeepDive(true)
     setTierMessage(null)
     setZapMessage(null)
+    setActionMessage(null)
     setDurationMonths(1)
     setCustomExpiryDate('')
 
+    const fallbackTier = u?.current_tier || u?.user_tier || 'free'
+    setSelectedTier(fallbackTier === 'free' ? 'starter' : fallbackTier)
+    setCustomZapCredits(u?.compute_credits ?? (fallbackTier === 'pro' ? 3000 : fallbackTier === 'starter' ? 1500 : 500))
+
     try {
-      const data = await apiFetch(`/api/admin/users/search?email=${encodeURIComponent(u.email)}`, { method: 'GET' })
+      const params = new URLSearchParams()
+      if (u?.id) params.set('user_id', u.id)
+      if (u?.email) params.set('email', u.email)
+      const data = await apiFetch(`/api/admin/users/search?${params.toString()}`, { method: 'GET' })
       setSelectedUserDeepDive(data)
-      setSelectedTier(data.current_tier || 'starter')
-      setCustomZapCredits(data.compute_credits || (data.current_tier === 'pro' ? 3000 : data.current_tier === 'starter' ? 1500 : 500))
+      setSelectedTier(data?.current_tier || 'starter')
+      setCustomZapCredits(data?.compute_credits ?? (data?.current_tier === 'pro' ? 3000 : data?.current_tier === 'starter' ? 1500 : 500))
     } catch (err) {
       console.error(err)
+      toast.error(err?.message || 'Could not load live user details; showing directory data.')
+      setSelectedUserDeepDive({
+        ...u,
+        current_tier: fallbackTier,
+        status: u?.status || 'active',
+      })
     } finally {
       setLoadingDeepDive(false)
     }
   }
 
   const handleActivatePlan = async () => {
-    if (!selectedUserDeepDive) return
+    const targetUser = selectedUserDeepDive || selectedUser
+    if (!targetUser?.id) return
     setUpdatingTier(true); setTierMessage(null)
     try {
       let customIso = null
@@ -2024,32 +2039,33 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
       const data = await apiFetch('/api/admin/users/tier', {
         method: 'POST',
         body: JSON.stringify({ 
-          user_id: selectedUserDeepDive.id, 
+          user_id: targetUser.id, 
           tier: selectedTier, 
           duration_months: typeof durationMonths === 'number' ? durationMonths : 1,
           custom_expires_at: customIso
         })
       })
       setTierMessage({ type: 'success', text: data.message })
-      setSelectedUserDeepDive(prev => ({ ...prev, current_tier: selectedTier, plan_expiry_date: data.expires_at }))
+      setSelectedUserDeepDive(prev => ({ ...(prev || targetUser), current_tier: selectedTier, plan_expiry_date: data.expires_at, plan_expires_at: data.expires_at }))
       fetchAllUsers()
     } catch (err) { setTierMessage({ type: 'error', text: err.message }) }
     finally { setUpdatingTier(false) }
   }
 
   const handleAdjustZaps = async () => {
-    if (!selectedUserDeepDive) return
+    const targetUser = selectedUserDeepDive || selectedUser
+    if (!targetUser?.id) return
     setUpdatingZaps(true); setZapMessage(null)
     try {
       const data = await apiFetch('/api/admin/users/zaps', {
         method: 'POST',
         body: JSON.stringify({
-          user_id: selectedUserDeepDive.id,
+          user_id: targetUser.id,
           compute_credits: parseInt(customZapCredits) || 1000
         })
       })
       setZapMessage({ type: 'success', text: data.message })
-      setSelectedUserDeepDive(prev => ({ ...prev, compute_credits: parseInt(customZapCredits) || 1000 }))
+      setSelectedUserDeepDive(prev => ({ ...(prev || targetUser), compute_credits: parseInt(customZapCredits) || 1000 }))
       fetchAllUsers()
     } catch (err) {
       setZapMessage({ type: 'error', text: err.message })
@@ -2059,20 +2075,26 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   }
 
   const handleUserAction = async (action) => {
-    if (!selectedUserDeepDive) return
+    const targetUser = selectedUserDeepDive || selectedUser
+    if (!targetUser?.id) return
     setActionLoading(action); setActionMessage(null)
     try {
       if (action === 'reset_password') {
-        const { error } = await supabase.auth.resetPasswordForEmail(selectedUserDeepDive.email)
+        const { error } = await supabase.auth.resetPasswordForEmail(targetUser.email)
         if (error) throw error
         setActionMessage({ type: 'success', text: 'Password reset link sent to user email.' })
       } else {
         const data = await apiFetch(`/api/admin/users/${action}`, {
           method: 'POST',
-          body: JSON.stringify({ user_id: selectedUserDeepDive.id })
+          body: JSON.stringify({ user_id: targetUser.id })
         })
         setActionMessage({ type: 'success', text: data.message })
-        if (action === 'delete') {
+        if (action === 'suspend' || action === 'unsuspend') {
+          const nextStatus = action === 'suspend' ? 'suspended' : 'active'
+          setSelectedUserDeepDive(prev => ({ ...(prev || targetUser), status: nextStatus }))
+          setSelectedUser(prev => (prev ? { ...prev, status: nextStatus } : prev))
+          fetchAllUsers()
+        } else if (action === 'delete') {
           setShowUserModal(false)
           fetchAllUsers()
         }
@@ -2082,8 +2104,9 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   }
 
   const handleDeleteUserPermanent = async () => {
-    if (!selectedUserDeepDive?.id) return;
-    const userEmail = selectedUserDeepDive.email || 'this user';
+    const targetUser = selectedUserDeepDive || selectedUser
+    if (!targetUser?.id) return;
+    const userEmail = targetUser.email || 'this user';
     const confirmDelete = window.confirm(
       `⚠️ PERMANENT USER PURGE\n\nAre you sure you want to permanently delete user "${userEmail}"?\n\nThis will erase ALL their library bookmarks, audit sessions, devices, and profile data from Supabase. Other users' data will remain 100% safe.`
     );
@@ -2094,7 +2117,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     try {
       const data = await apiFetch('/api/admin/users/delete', {
         method: 'POST',
-        body: JSON.stringify({ user_id: selectedUserDeepDive.id })
+        body: JSON.stringify({ user_id: targetUser.id })
       });
       toast.success(data.message || 'User account and all data permanently purged.');
       setShowUserModal(false);
@@ -3086,7 +3109,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                                     PLAN EXPIRED
                                   </span>
                                 ) : (
-                                  <StatusBadge status={u.status} />
+                                  <StatusBadge status={u?.status || 'active'} />
                                 )}
                               </td>
                               <td className="py-3 px-4 text-right">
@@ -3700,10 +3723,10 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
               <div className="space-y-5 text-xs text-slate-700">
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
                   <div className="flex justify-between"><span>User ID:</span><strong className="text-indigo-600 font-mono text-[11px]">{selectedUser.id}</strong></div>
-                  <div className="flex justify-between"><span>Full Name:</span><strong className="text-slate-900">{selectedUser.full_name || 'N/A'}</strong></div>
-                  <div className="flex justify-between"><span>Current Tier:</span><strong className="text-purple-700 uppercase font-black">{selectedUserDeepDive?.current_tier || 'free'}</strong></div>
-                  <div className="flex justify-between"><span>Current Zaps Available:</span><strong className="text-emerald-700 font-black">{selectedUserDeepDive?.compute_credits ?? (selectedUserDeepDive?.current_tier === 'pro' ? 3000 : selectedUserDeepDive?.current_tier === 'starter' ? 1500 : 500)} Zaps</strong></div>
-                  <div className="flex justify-between"><span>Active Plan Expiry:</span><strong className="text-slate-800 font-mono">{selectedUserDeepDive?.plan_expiry_date ? new Date(selectedUserDeepDive.plan_expiry_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Lifetime Basic Access'}</strong></div>
+                  <div className="flex justify-between"><span>Full Name:</span><strong className="text-slate-900">{selectedUserDeepDive?.full_name || selectedUser.full_name || 'N/A'}</strong></div>
+                  <div className="flex justify-between"><span>Current Tier:</span><strong className="text-purple-700 uppercase font-black">{selectedUserDeepDive?.current_tier || selectedUser?.current_tier || selectedUser?.user_tier || 'free'}</strong></div>
+                  <div className="flex justify-between"><span>Current Zaps Available:</span><strong className="text-emerald-700 font-black">{selectedUserDeepDive?.compute_credits ?? selectedUser?.compute_credits ?? ((selectedUserDeepDive?.current_tier || selectedUser?.current_tier) === 'pro' ? 3000 : (selectedUserDeepDive?.current_tier || selectedUser?.current_tier) === 'starter' ? 1500 : 500)} Zaps</strong></div>
+                  <div className="flex justify-between"><span>Active Plan Expiry:</span><strong className="text-slate-800 font-mono">{(selectedUserDeepDive?.plan_expiry_date || selectedUserDeepDive?.plan_expires_at || selectedUser?.plan_expiry_date) ? new Date(selectedUserDeepDive?.plan_expiry_date || selectedUserDeepDive?.plan_expires_at || selectedUser?.plan_expiry_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Lifetime Basic Access'}</strong></div>
                 </div>
 
                 {/* 1. Plan Tier & Duration Controls */}
@@ -3802,11 +3825,11 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                       Reset Password
                     </button>
                     <button
-                      onClick={() => handleUserAction(selectedUserDeepDive.status === 'suspended' ? 'unsuspend' : 'suspend')}
+                      onClick={() => handleUserAction((selectedUserDeepDive?.status || selectedUser?.status) === 'suspended' ? 'unsuspend' : 'suspend')}
                       disabled={actionLoading === 'suspend' || actionLoading === 'unsuspend'}
                       className="py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-bold border border-amber-200 transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
-                      {selectedUserDeepDive.status === 'suspended' ? 'Unsuspend' : 'Suspend'}
+                      {(selectedUserDeepDive?.status || selectedUser?.status) === 'suspended' ? 'Unsuspend' : 'Suspend'}
                     </button>
                     <button
                       onClick={handleDeleteUserPermanent}

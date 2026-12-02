@@ -130,6 +130,7 @@ function Gallery({ onSelectImage }) {
 function Lightbox({ imgSrc, onClose }) {
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
   const isDragging = useRef(false);
   const dragStart = useRef({ x: 0, y: 0 });
   const posStart = useRef({ x: 0, y: 0 });
@@ -147,6 +148,7 @@ function Lightbox({ imgSrc, onClose }) {
   const handlePointerDown = useCallback((e) => {
     if (zoom <= 1) return;
     isDragging.current = true;
+    setDragging(true);
     dragStart.current = { x: e.clientX, y: e.clientY };
     posStart.current = { ...position };
   }, [zoom, position]);
@@ -163,6 +165,7 @@ function Lightbox({ imgSrc, onClose }) {
   // Pan end
   const handlePointerUp = useCallback(() => {
     isDragging.current = false;
+    setDragging(false);
   }, []);
 
   // Reset position when zoom returns to 1
@@ -229,7 +232,7 @@ function Lightbox({ imgSrc, onClose }) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
-        style={{ cursor: zoom > 1 ? (isDragging.current ? 'grabbing' : 'grab') : 'default' }}
+        style={{ cursor: zoom > 1 ? (dragging ? 'grabbing' : 'grab') : 'default' }}
       >
         <img
           src={imgSrc}
@@ -238,7 +241,7 @@ function Lightbox({ imgSrc, onClose }) {
           className="max-w-[90vw] max-h-[90vh] object-contain rounded-xl shadow-2xl"
           style={{
             transform: `scale(${zoom}) translate(${position.x / zoom}px, ${position.y / zoom}px)`,
-            transition: isDragging.current ? 'none' : 'transform 0.15s ease-out',
+            transition: dragging ? 'none' : 'transform 0.15s ease-out',
           }}
         />
       </motion.div>

@@ -3,6 +3,7 @@ import {
   CheckCircle2, Circle, Clock, Sparkles, Download, 
   BookOpen, Bot
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { BASE_URL } from '../../utils/api';
 import { supabase } from '../../supabaseClient';
 

@@ -86,7 +86,7 @@ export const trackEvent = (action, category, label, value) => {
 
   // Validate action name against allowlist
   if (!ALLOWED_EVENT_NAMES.has(action)) {
-    if (process.env.NODE_ENV !== 'production') {
+    if (import.meta.env.DEV) {
       console.warn(`[Analytics] Blocked non-allowlisted event name: "${action}"`);
     }
     return;
