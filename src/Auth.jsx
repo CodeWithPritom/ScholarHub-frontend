@@ -19,6 +19,8 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { BASE_URL } from './utils/api'
+import { ensureDeviceIsRegistered } from './utils/deviceSync'
+import { trackEvent, getStoredReferral, clearStoredReferral } from './utils/analytics'
 import { validatePassword, checkPasswordCriteria, PASSWORD_MIN_LENGTH } from './utils/passwordPolicy'
 import logo from './assets/images/logo.png'
 import emoImage from './assets/images/EMO.png'
@@ -29,9 +31,11 @@ const Auth = () => {
 
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const redirectPath = searchParams.get('redirect')
+  const rawRedirect = searchParams.get('redirect')
+  const redirectPath = (rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')) ? rawRedirect : null
   const autoForgot = searchParams.get('forgot') === 'true'
-  const [isLogin, setIsLogin] = useState(true)
+  const initialMode = (searchParams.get('mode') || '').toLowerCase()
+  const [isLogin, setIsLogin] = useState(!(initialMode === 'register' || initialMode === 'signup'))
   const [step, setStep] = useState(1)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -349,68 +353,23 @@ const Auth = () => {
 
         // Fetch profile to determine role-based redirect
         if (authData?.user) {
+          trackEvent('login', 'auth', 'password', 1)
+
           // Immediate Founder Check
           if (authData.user.email?.toLowerCase() === 'arupbhowmikpritom@gmail.com') {
-            navigate('/admin')
+            await ensureDeviceIsRegistered(authData.user.id, { freshLogin: true })
+            navigate(redirectPath || '/admin')
             return
           }
 
           try {
-            // Device Limit Check
-            let deviceId = localStorage.getItem('scholarhub_device_id')
-            if (!deviceId) {
-              if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-                deviceId = crypto.randomUUID()
-              } else {
-                // Fallback UUID v4 generator for non-secure contexts
-                deviceId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-                  const r = Math.random() * 16 | 0;
-                  const v = c === 'x' ? r : (r & 0x3 | 0x8);
-                  return v.toString(16);
-                });
-              }
-              localStorage.setItem('scholarhub_device_id', deviceId)
-            }
-
-
-            const { data: devices } = await supabase
-              .from('user_devices')
-              .select('*')
-              .eq('user_id', authData.user.id)
-
-            const deviceExists = devices?.find(d => d.device_id === deviceId)
-
-            if (!deviceExists) {
-              if (devices && devices.length >= 2) {
-                await supabase.auth.signOut()
-                setError(
-                  "You are already logged in on 2 devices (maximum allowed). " +
-                  "To access ScholarHub from this device, please reset your password. " +
-                  "Resetting your password will automatically sign out all other devices " +
-                  "and allow this device to take over. Use the 'Forgot Password?' link below."
-                )
-                setLoading(false)
-                return
-              } else {
-                const userAgent = window.navigator.userAgent
-                const deviceName = userAgent.includes('Windows') ? 'Windows PC' :
-                  userAgent.includes('Mac') ? 'Mac' :
-                    userAgent.includes('Mobi') ? 'Mobile Device' : 'Unknown Device'
-
-                await supabase.from('user_devices').upsert({
-                  user_id: authData.user.id,
-                  device_id: deviceId,
-                  device_name: deviceName
-                }, { onConflict: 'user_id,device_id' })
-              }
-            }
+            await ensureDeviceIsRegistered(authData.user.id, { freshLogin: true })
 
             const { data: profileData } = await supabase
               .from('profiles')
               .select('role')
               .eq('id', authData.user.id)
               .maybeSingle()
-
 
             if (profileData?.role === 'admin') {
               navigate(redirectPath || '/admin')
@@ -429,14 +388,18 @@ const Auth = () => {
           throw new Error(checkData.detail || 'This email is already registered.');
         }
 
+        const referredBy = getStoredReferral()
         const { error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
-            captchaToken: captchaToken
+            captchaToken: captchaToken,
+            ...(referredBy ? { data: { referred_by: referredBy } } : {}),
           }
         })
         if (error) throw error
+        trackEvent('sign_up', 'auth', referredBy ? 'referral' : 'organic', 1)
+        clearStoredReferral()
         setStep(3)
         localStorage.setItem('sh_verifying_otp', 'true');
         localStorage.setItem('sh_verifying_email', cleanEmail);

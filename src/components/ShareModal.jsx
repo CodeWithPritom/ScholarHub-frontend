@@ -1,94 +1,186 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  X, Share2, Copy, Check, Lock, Users, Globe, 
-  UserPlus, Trash2, Shield, Sparkles, Loader2, Clock 
+import {
+  X, Share2, Lock, Users, Link2, Globe, UserPlus, Trash2,
+  Loader2, Sparkles, EyeOff, UserCheck, BookOpen
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BASE_URL } from '../utils/api';
+import { trackEvent } from '../utils/analytics';
 import { supabase } from '../supabaseClient';
+import { buildShareUrl, deriveCleanShareTitle } from '../utils/shareUtils';
+import SocialShareButtons from './SocialShareButtons';
 
-export const ShareModal = ({ isOpen, onClose, sessionId, sessionTitle, user }) => {
+const ACCESS_MODES = [
+  {
+    id: 'private',
+    title: 'Private (Only You)',
+    desc: 'Only your account can view or edit.',
+    icon: Lock,
+    badge: 'Default',
+  },
+  {
+    id: 'assigned',
+    title: 'Assigned Collaborators',
+    desc: 'Only invited teammates or advisors. Hidden from Google.',
+    icon: Users,
+    badge: 'noindex',
+  },
+  {
+    id: 'unlisted',
+    title: 'Unlisted Share Link',
+    desc: 'Anyone with the exact link can read. Hidden from Google.',
+    icon: Link2,
+    badge: 'noindex',
+  },
+  {
+    id: 'public',
+    title: 'Publish to Public Research Library',
+    desc: 'Clean academic URL indexed by Google & Related Research.',
+    icon: Globe,
+    badge: 'SEO Indexed',
+  },
+];
+
+export const ShareModal = ({
+  isOpen,
+  onClose,
+  sessionId,
+  sessionTitle,
+  discipline = '',
+  paperCount = 0,
+  papers = [],
+  chatHistory = [],
+  workflow = 'research',
+}) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [persisted, setPersisted] = useState(false);
   const [visibility, setVisibility] = useState('private');
-  const [previewEnabled, setPreviewEnabled] = useState(true);
+  const [showAuthorName, setShowAuthorName] = useState(false);
+  const [authorDisplayName, setAuthorDisplayName] = useState('Anonymous Researcher');
+  const [publicSlug, setPublicSlug] = useState(null);
   const [shareToken, setShareToken] = useState(null);
   const [members, setMembers] = useState([]);
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('viewer');
   const [isAddingMember, setIsAddingMember] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [expiresAt, setExpiresAt] = useState(null);
 
-  // Fetch share status when modal opens
-  useEffect(() => {
-    if (isOpen && sessionId) {
-      fetchShareConfig();
+  const fallbackTitle = deriveCleanShareTitle({
+    explicitTitle: sessionTitle,
+    messages: chatHistory,
+    activePapers: papers,
+  });
+  const [customTitle, setCustomTitle] = useState(fallbackTitle);
+  const [savedTitle, setSavedTitle] = useState(fallbackTitle);
+
+  const fetchShareConfig = useCallback(async () => {
+    if (!sessionId) {
+      setLoading(false);
+      return;
     }
-  }, [isOpen, sessionId]);
-
-  const fetchShareConfig = async () => {
     setLoading(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
-
       const res = await fetch(`${BASE_URL}/api/share/${sessionId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-
       if (res.ok) {
         const data = await res.json();
-        setVisibility(data.visibility || 'private');
-        setPreviewEnabled(data.preview_enabled ?? true);
+        const serverVis = data.visibility === 'restricted' ? 'assigned' : (data.visibility || 'private');
+        const resolvedTitle = deriveCleanShareTitle({
+          explicitTitle: data.title || sessionTitle,
+          messages: chatHistory,
+          activePapers: papers,
+        });
+        setVisibility(serverVis);
+        setShowAuthorName(Boolean(data.show_author_name));
+        setAuthorDisplayName(data.author_display_name || 'Anonymous Researcher');
+        setPublicSlug(data.public_slug || null);
         setShareToken(data.share_token || null);
         setMembers(data.members || []);
-        setExpiresAt(data.expires_at || null);
+        setCustomTitle(resolvedTitle);
+        setSavedTitle(resolvedTitle);
+        setPersisted(Boolean(data.configured && (data.public_slug || data.share_token)));
       }
-    } catch (err) {
-      console.error('Failed to fetch share config:', err);
+    } catch {
+      // Quiet fallback to private defaults
     } finally {
       setLoading(false);
     }
-  };
+  }, [sessionId, sessionTitle, chatHistory, papers]);
 
-  const handleSaveVisibility = async (newVisibility) => {
-    setVisibility(newVisibility);
+  useEffect(() => {
+    if (isOpen && sessionId) {
+      const t = setTimeout(() => { fetchShareConfig(); }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen, sessionId, fetchShareConfig]);
+
+  const saveShareSettings = async (
+    nextVis = visibility,
+    nextShowAuthor = showAuthorName,
+    overrideTitle = customTitle
+  ) => {
     if (!sessionId) {
-      toast.error('Please wait a moment while the audit session saves to cloud.');
+      toast.error('Please save or run your session first before sharing.');
       return;
     }
+    const cleanTargetTitle = deriveCleanShareTitle({
+      explicitTitle: overrideTitle,
+      messages: chatHistory,
+      activePapers: papers,
+    });
     setSaving(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
-
       const res = await fetch(`${BASE_URL}/api/share`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           session_id: sessionId,
-          visibility: newVisibility,
-          preview_enabled: previewEnabled
-        })
+          visibility: nextVis,
+          is_public: nextVis === 'public',
+          preview_enabled: true,
+          show_author_name: nextShowAuthor,
+          discipline: discipline || undefined,
+          title: cleanTargetTitle,
+          papers: Array.isArray(papers) && papers.length ? papers : undefined,
+          chat_history: Array.isArray(chatHistory) && chatHistory.length ? chatHistory : undefined,
+          workflow: workflow || undefined,
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Could not update share settings.');
 
-      if (res.ok) {
-        const data = await res.json();
-        setShareToken(data.share_token);
-        setMembers(data.members || []);
-        if (data.expires_at) setExpiresAt(data.expires_at);
-        toast.success(`Share settings updated to ${newVisibility.toUpperCase()}`);
+      const resolvedVis = data.visibility || nextVis;
+      const resolvedTitle = data.title || cleanTargetTitle;
+      setVisibility(resolvedVis);
+      setShowAuthorName(Boolean(data.show_author_name));
+      setShareToken(data.share_token || null);
+      setPublicSlug(data.public_slug || null);
+      setAuthorDisplayName(data.author_display_name || 'Anonymous Researcher');
+      setMembers(data.members || []);
+      setCustomTitle(resolvedTitle);
+      setSavedTitle(resolvedTitle);
+      setPersisted(Boolean(data.public_slug || data.share_token));
+
+      if (resolvedVis === 'public') {
+        trackEvent('share', 'growth', 'public', 1);
+        toast.success('Published to ScholarHub Public Research Library!');
       } else {
-        const errData = await res.json().catch(() => ({}));
-        toast.error(errData.detail || 'Failed to update share settings');
+        if (resolvedVis !== 'private') {
+          trackEvent('share', 'growth', resolvedVis, 1);
+        }
+        toast.success(`Sharing saved (${resolvedVis.toUpperCase()})`);
       }
     } catch (err) {
-      console.error('Error saving share settings:', err);
-      toast.error('Could not save share settings');
+      toast.error(err.message || 'Failed to save sharing settings. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -97,42 +189,34 @@ export const ShareModal = ({ isOpen, onClose, sessionId, sessionTitle, user }) =
   const handleAddMember = async (e) => {
     e.preventDefault();
     if (!inviteEmail.trim() || !inviteEmail.includes('@')) {
-      toast.error('Please enter a valid email address');
+      toast.error('Please enter a valid collaborator email address.');
       return;
     }
-
     setIsAddingMember(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
       const res = await fetch(`${BASE_URL}/api/share/members`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
           session_id: sessionId,
           email: inviteEmail.trim(),
-          access_level: 'viewer'
-        })
+          access_level: inviteRole,
+        }),
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        setMembers(data.members || []);
-        setInviteEmail('');
-        if (visibility === 'private') {
-          handleSaveVisibility('restricted');
-        }
-        toast.success(`Access granted to ${inviteEmail}`);
-      } else {
-        toast.error('Failed to invite member');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Could not add collaborator.');
+      setMembers(data.members || []);
+      setInviteEmail('');
+      if (visibility === 'private') {
+        setVisibility('assigned');
       }
+      toast.success('Collaborator invited successfully!');
     } catch (err) {
-      console.error('Error adding member:', err);
-      toast.error('Could not add member');
+      toast.error(err.message || 'Failed to invite collaborator.');
     } finally {
       setIsAddingMember(false);
     }
@@ -141,289 +225,269 @@ export const ShareModal = ({ isOpen, onClose, sessionId, sessionTitle, user }) =
   const handleRemoveMember = async (memberId) => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
       const res = await fetch(`${BASE_URL}/api/share/members/${memberId}`, {
         method: 'DELETE',
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
+        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
       });
-
-      if (res.ok) {
-        setMembers(prev => prev.filter(m => m.id !== memberId));
-        toast.success('Member removed');
-      }
+      if (!res.ok) throw new Error('Could not remove member.');
+      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+      toast.success('Collaborator removed.');
     } catch (err) {
-      console.error('Error removing member:', err);
-      toast.error('Failed to remove member');
-    }
-  };
-
-  const shareUrl = shareToken 
-    ? `${window.location.origin}/shared/${shareToken}`
-    : null;
-
-  const handleCopyLink = () => {
-    if (!shareUrl) {
-      handleSaveVisibility(visibility);
-      return;
-    }
-    navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    toast.success('Link copied to clipboard!');
-    setTimeout(() => setCopied(false), 2500);
-  };
-
-  const formatExpiryDate = (iso) => {
-    if (!iso) return null;
-    try {
-      const d = new Date(iso);
-      return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    } catch {
-      return null;
+      toast.error(err.message);
     }
   };
 
   if (!isOpen) return null;
 
+  const shareSlug = publicSlug || shareToken;
+  const shareUrl = persisted && shareSlug ? buildShareUrl(`/r/${shareSlug}`) : '';
+  const isLinkShareable = visibility !== 'private' && persisted && Boolean(shareUrl);
+  const titleDirty = customTitle.trim() !== savedTitle.trim() && customTitle.trim().length >= 3;
+
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop */}
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
-        />
-
-        {/* Modal Window */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="relative w-full max-w-lg bg-white border border-slate-200/90 rounded-3xl shadow-2xl overflow-hidden z-10"
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 10 }}
+          className="relative w-full max-w-2xl bg-white rounded-3xl border border-[#E5E5DF] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
         >
           {/* Header */}
-          <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex items-start justify-between">
+          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-[#FAFAF8]">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl">
-                <Share2 size={20} />
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#315CFF] border border-blue-100 flex items-center justify-center">
+                <Share2 size={18} />
               </div>
               <div>
-                <h3 className="text-lg font-black text-slate-900 leading-tight">Share Research Audit</h3>
-                <p className="text-xs font-semibold text-slate-500 truncate max-w-[280px]">
-                  {sessionTitle || 'Audit Session'}
+                <h2 className="text-base font-black text-[#171717]">Share &amp; Publish Research</h2>
+                <p className="text-xs text-slate-500 font-medium truncate max-w-[340px]">
+                  {savedTitle || fallbackTitle}
                 </p>
               </div>
             </div>
-
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+              className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               <X size={18} />
             </button>
           </div>
 
-          {/* Modal Body */}
-          <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto custom-scrollbar">
+          {/* Body */}
+          <div className="p-6 space-y-5 overflow-y-auto">
             {loading ? (
-              <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
-                <Loader2 size={24} className="animate-spin text-indigo-600" />
-                <span className="text-xs font-bold">Loading share permissions...</span>
+              <div className="py-12 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                <Loader2 size={16} className="animate-spin text-[#315CFF]" />
+                <span>Loading share settings...</span>
               </div>
             ) : (
               <>
-                {/* 1. Add People Input */}
-                <div>
-                  <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
-                    Add Collaborators by Email
+                {/* Editable Share Title */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
+                    Report Share Title &amp; URL Slug
                   </label>
-                  <form onSubmit={handleAddMember} className="flex gap-2">
-                    <div className="relative flex-1">
-                      <UserPlus size={16} className="absolute left-3.5 top-3 text-slate-400" />
-                      <input
-                        type="email"
-                        placeholder="collaborator@university.edu"
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={isAddingMember || !inviteEmail.trim()}
-                      className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                    >
-                      {isAddingMember ? <Loader2 size={14} className="animate-spin" /> : 'Invite'}
-                    </button>
-                  </form>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={customTitle}
+                      onChange={(e) => setCustomTitle(e.target.value)}
+                      maxLength={140}
+                      placeholder="e.g. DeepISP End-to-End Image Processing Literature Review"
+                      className="flex-1 px-3.5 py-2 bg-[#FAFAF8] border border-slate-200 rounded-xl text-xs font-semibold text-[#171717] outline-none focus:border-[#315CFF]"
+                    />
+                    {titleDirty && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => saveShareSettings(visibility, showAuthorName, customTitle)}
+                        className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        Save Title
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Invited Members List */}
-                {members.length > 0 && (
-                  <div>
-                    <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">
-                      Invited Collaborators ({members.length})
+                {/* 4 Access Modes */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                      Choose Visibility &amp; Privacy
                     </span>
-                    <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                      {members.map(m => (
-                        <div key={m.id} className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-between">
-                          <div className="flex items-center gap-2.5 truncate">
-                            <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-black uppercase">
-                              {m.email[0]}
+                    {saving && (
+                      <span className="text-[11px] font-bold text-[#315CFF] inline-flex items-center gap-1">
+                        <Loader2 size={12} className="animate-spin" /> Saving...
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {ACCESS_MODES.map((m) => {
+                      const Icon = m.icon;
+                      const active = visibility === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={saving}
+                          onClick={() => saveShareSettings(m.id, showAuthorName, customTitle)}
+                          className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer disabled:opacity-60 ${
+                            active
+                              ? 'border-[#315CFF] bg-blue-50/60 ring-2 ring-blue-500/15'
+                              : 'border-slate-200 hover:border-slate-300 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-2">
+                              <Icon size={15} className={active ? 'text-[#315CFF]' : 'text-slate-500'} />
+                              <span className="text-xs font-extrabold text-[#171717]">{m.title}</span>
                             </div>
-                            <span className="text-xs font-bold text-slate-800 truncate">{m.email}</span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-extrabold uppercase bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded">
-                              {m.access_level || 'Viewer'}
-                            </span>
-                            <button
-                              onClick={() => handleRemoveMember(m.id)}
-                              className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                              title="Remove member"
+                            <span
+                              className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                m.id === 'public'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
                             >
-                              <Trash2 size={13} />
-                            </button>
+                              {m.badge}
+                            </span>
                           </div>
-                        </div>
-                      ))}
+                          <p className="text-[11px] text-slate-500 leading-snug">{m.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Attribution Toggle (Defaults to Anonymous Researcher) */}
+                {(visibility === 'unlisted' || visibility === 'public') && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      {showAuthorName ? (
+                        <UserCheck size={16} className="text-emerald-600 shrink-0" />
+                      ) : (
+                        <EyeOff size={16} className="text-slate-500 shrink-0" />
+                      )}
+                      <div>
+                        <p className="text-xs font-bold text-[#171717]">
+                          Author Attribution: <span className="text-[#315CFF]">{showAuthorName ? authorDisplayName : 'Anonymous Researcher'}</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Defaults to Anonymous for privacy. Emails and account IDs are never exposed.
+                        </p>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => saveShareSettings(visibility, !showAuthorName)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors shrink-0 cursor-pointer ${
+                        showAuthorName
+                          ? 'bg-[#315CFF] text-white border-[#315CFF]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {showAuthorName ? 'Showing Name' : 'Show My Name'}
+                    </button>
                   </div>
                 )}
 
-                {/* 2. General Access Dropdown (Google Drive Style) */}
-                <div className="p-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl space-y-3">
-                  <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400">
-                    General Access Permissions
-                  </span>
-
-                  <div className="space-y-2">
-                    {/* Option 1: Restricted */}
-                    <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                      visibility === 'private'
-                        ? 'bg-white border-indigo-500 shadow-xs ring-1 ring-indigo-500/20'
-                        : 'border-slate-200 hover:bg-white/60'
-                    }`}>
+                {/* Assigned Collaborators Box */}
+                {visibility === 'assigned' && (
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <p className="text-xs font-extrabold text-[#171717]">
+                      Invite Collaborators or Faculty Advisors
+                    </p>
+                    <form onSubmit={handleAddMember} className="flex flex-col sm:flex-row gap-2">
                       <input
-                        type="radio"
-                        name="visibility"
-                        value="private"
-                        checked={visibility === 'private'}
-                        onChange={() => handleSaveVisibility('private')}
-                        className="mt-1 text-indigo-600"
+                        type="email"
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        placeholder="colleague@university.edu"
+                        className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-[#315CFF]"
                       />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                          <Lock size={14} className="text-slate-600" />
-                          <span>Restricted (Private)</span>
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                          Only you can open and access this audit.
-                        </p>
-                      </div>
-                    </label>
+                      <select
+                        value={inviteRole}
+                        onChange={(e) => setInviteRole(e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                      >
+                        <option value="viewer">Can View (Read-only)</option>
+                        <option value="editor">Can Prompt &amp; Edit</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={isAddingMember}
+                        className="px-4 py-2 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {isAddingMember ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={13} />}
+                        <span>Invite</span>
+                      </button>
+                    </form>
 
-                    {/* Option 2: Specific People */}
-                    <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                      visibility === 'restricted'
-                        ? 'bg-white border-indigo-500 shadow-xs ring-1 ring-indigo-500/20'
-                        : 'border-slate-200 hover:bg-white/60'
-                    }`}>
-                      <input
-                        type="radio"
-                        name="visibility"
-                        value="restricted"
-                        checked={visibility === 'restricted'}
-                        onChange={() => handleSaveVisibility('restricted')}
-                        className="mt-1 text-indigo-600"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                          <Users size={14} className="text-indigo-600" />
-                          <span>Specific Collaborators</span>
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                          Only invited email accounts can view full content.
-                        </p>
+                    {members.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {members.map((mem) => (
+                          <div key={mem.id} className="flex items-center justify-between px-3 py-2 bg-white rounded-xl border border-slate-200/80 text-xs">
+                            <span className="font-semibold text-slate-700 truncate">{mem.email}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                {mem.access_level || 'viewer'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMember(mem.id)}
+                                className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    </label>
-
-                    {/* Option 3: Anyone with link (Public Preview) */}
-                    <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                      visibility === 'public'
-                        ? 'bg-white border-indigo-500 shadow-xs ring-1 ring-indigo-500/20'
-                        : 'border-slate-200 hover:bg-white/60'
-                    }`}>
-                      <input
-                        type="radio"
-                        name="visibility"
-                        value="public"
-                        checked={visibility === 'public'}
-                        onChange={() => handleSaveVisibility('public')}
-                        className="mt-1 text-indigo-600"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                          <Globe size={14} className="text-emerald-600" />
-                          <span>Anyone with the link</span>
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                          Unauthenticated users view a branded preview with a glassmorphic wall; logged-in users get full access.
-                        </p>
-                      </div>
-                    </label>
+                    )}
                   </div>
-                </div>
+                )}
 
-                {/* Expiry Notice Banner (30-Day TTL) */}
-                {expiresAt && visibility !== 'private' && (
-                  <div className="p-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
-                      <Clock size={14} className="text-indigo-600" />
+                {/* Live Social Preview Card + Distribution Buttons */}
+                {isLinkShareable && (
+                  <div className="space-y-3 pt-1">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
+                      Live Link Preview (WhatsApp, LinkedIn &amp; X)
+                    </span>
+
+                    <div className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-900 text-white p-4 space-y-2 shadow-sm">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-300">
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkles size={11} /> {discipline || 'Academic Research'}
+                        </span>
+                        <span className="text-emerald-300 inline-flex items-center gap-1">
+                          <BookOpen size={11} /> {paperCount} Peer-Reviewed Sources
+                        </span>
+                      </div>
+                      <p className="text-sm font-black leading-snug text-white line-clamp-2">
+                        {savedTitle || fallbackTitle}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {shareUrl} · By {showAuthorName ? authorDisplayName : 'Anonymous Researcher'}
+                      </p>
                     </div>
-                    <div className="text-xs text-slate-600 leading-snug">
-                      Public share link expires on <strong className="text-slate-900 font-bold">{formatExpiryDate(expiresAt)}</strong> (30-day TTL).
-                    </div>
+
+                    {saving ? (
+                      <div className="py-2 flex items-center gap-2 text-xs font-bold text-slate-500">
+                        <Loader2 size={14} className="animate-spin text-[#315CFF]" />
+                        <span>Saving link to database...</span>
+                      </div>
+                    ) : (
+                      <SocialShareButtons
+                        url={shareUrl}
+                        shareText={`Literature review synthesis (${paperCount || 'verified'} peer-reviewed sources): ${savedTitle || fallbackTitle}`}
+                      />
+                    )}
                   </div>
                 )}
               </>
             )}
-          </div>
-
-          {/* Footer Bar / Link Copy */}
-          <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
-            <button
-              onClick={handleCopyLink}
-              disabled={saving}
-              className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 border shadow-xs ${
-                copied
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                  : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check size={16} className="text-emerald-600" />
-                  <span>Link Copied to Clipboard!</span>
-                </>
-              ) : (
-                <>
-                  <Copy size={16} className="text-slate-500" />
-                  <span>Copy Share Link</span>
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={onClose}
-              className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer shadow-sm"
-            >
-              Done
-            </button>
           </div>
         </motion.div>
       </div>

@@ -154,15 +154,10 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
     fetchNews(nextPage, activeCategory, true);
   };
 
-  // Handle Manual Trigger Refresh
+  // Handle Manual Feed Refresh (re-queries latest persisted feed without privileged ingestion trigger)
   const handleTriggerRefresh = async () => {
     setRefreshing(true);
     try {
-      const headers = await getAuthHeader();
-      await fetch(`${BASE_URL}/api/intelligence/trigger-fetch`, {
-        method: 'POST',
-        headers
-      });
       await fetchNews(1, activeCategory, false);
       await fetchFeatured();
     } catch (e) {
@@ -178,7 +173,7 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
     "@type": "CollectionPage",
     "name": "Global Research Intelligence & Breakthrough Scientific News | ScholarHub AI",
     "url": "https://scholarhub-ai.com/news",
-    "description": "Autonomously aggregated and AI-summarized scientific breakthroughs from Nature, Science, EurekAlert, and PubMed.",
+    "description": "Autonomously aggregated and AI-summarized research news across ScienceDaily, MIT News, Phys.org, Medical Xpress, The Conversation, LSE, Carbon Brief, and Harvard Gazette.",
     "mainEntity": {
       "@type": "ItemList",
       "itemListElement": articles.slice(0, 15).map((art, idx) => ({
@@ -230,7 +225,7 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
               Scientific Discoveries & News
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium max-w-2xl">
-              Autonomously aggregated and AI-summarized literature breakthroughs from <strong className="text-slate-800">Nature</strong>, <strong className="text-slate-800">Science</strong>, <strong className="text-slate-800">EurekAlert</strong>, and <strong className="text-slate-800">PubMed</strong>.
+              Autonomously aggregated research updates across STEM, medicine, business, law, climate, and humanities from <strong className="text-slate-800">ScienceDaily</strong>, <strong className="text-slate-800">MIT News</strong>, <strong className="text-slate-800">Phys.org</strong>, <strong className="text-slate-800">Medical Xpress</strong>, <strong className="text-slate-800">The Conversation</strong>, and <strong className="text-slate-800">LSE</strong>.
             </p>
           </div>
 

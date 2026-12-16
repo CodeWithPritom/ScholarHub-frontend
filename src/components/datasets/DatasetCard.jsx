@@ -5,11 +5,12 @@
  */
 
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Download, ExternalLink, Sparkles, Code2, Copy, Check,
   Calendar, HardDrive, Scale, Tag, Users, TrendingUp,
-  Database, Globe, Beaker, FileSpreadsheet
+  Database, Globe, Beaker, FileSpreadsheet, Bookmark, BookOpen, Bot
 } from 'lucide-react';
 
 // Source configuration with colors and icons
@@ -77,10 +78,17 @@ const FORMAT_COLORS = {
   DATA: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
-const DatasetCard = ({ dataset, onAiTopics, onStarterCode, index = 0 }) => {
+const DatasetCard = ({
+  dataset,
+  onAiTopics,
+  onStarterCode,
+  isSaved = false,
+  onToggleSave,
+  index = 0
+}) => {
+  const navigate = useNavigate();
   const [doiCopied, setDoiCopied] = React.useState(false);
   const src = SOURCE_CONFIG[dataset.source] || SOURCE_CONFIG.zenodo;
-  const SourceIcon = src.icon;
 
   const handleCopyDoi = () => {
     if (dataset.doi) {
@@ -218,16 +226,32 @@ const DatasetCard = ({ dataset, onAiTopics, onStarterCode, index = 0 }) => {
         {/* Download */}
         <button
           onClick={handleDownload}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-lg text-[11px] font-bold transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
         >
           <Download size={12} />
           Download
         </button>
 
+        {/* Save to Library */}
+        {onToggleSave && (
+          <button
+            onClick={() => onToggleSave(dataset)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors border cursor-pointer ${
+              isSaved
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+            title={isSaved ? 'Saved in your library' : 'Save dataset to Saved Papers'}
+          >
+            <Bookmark size={12} className={isSaved ? 'fill-emerald-600 text-emerald-600' : ''} />
+            {isSaved ? 'Saved' : 'Save'}
+          </button>
+        )}
+
         {/* AI Topics */}
         <button
           onClick={() => onAiTopics?.(dataset)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 text-white rounded-lg text-[11px] font-bold transition-all"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 text-white rounded-lg text-[11px] font-bold transition-all cursor-pointer"
         >
           <Sparkles size={12} />
           AI Topics
@@ -236,17 +260,36 @@ const DatasetCard = ({ dataset, onAiTopics, onStarterCode, index = 0 }) => {
         {/* Starter Code */}
         <button
           onClick={() => onStarterCode?.(dataset)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-colors border border-slate-200"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-colors border border-slate-200 cursor-pointer"
         >
           <Code2 size={12} />
           Code
+        </button>
+
+        {/* Find Related Papers & Explore in Research Agent */}
+        <button
+          onClick={() => navigate(`/research?q=${encodeURIComponent(dataset.title || '')}`)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded-lg text-[11px] font-bold transition-colors border border-slate-200 cursor-pointer"
+          title="Search peer-reviewed papers related to this dataset"
+        >
+          <BookOpen size={11} />
+          Find Papers
+        </button>
+
+        <button
+          onClick={() => navigate(`/auditor?q=${encodeURIComponent(`Research literature and methodologies using dataset: ${dataset.title || ''}`)}`)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-violet-50 text-slate-600 hover:text-violet-700 rounded-lg text-[11px] font-bold transition-colors border border-slate-200 cursor-pointer"
+          title="Analyze papers using this dataset in Research Agent"
+        >
+          <Bot size={11} />
+          Research Agent
         </button>
 
         {/* DOI Copy */}
         {dataset.doi && (
           <button
             onClick={handleCopyDoi}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:text-[#315CFF] transition-colors ml-auto"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:text-[#315CFF] transition-colors ml-auto cursor-pointer"
             title={`DOI: ${dataset.doi}`}
           >
             {doiCopied ? <Check size={11} className="text-green-500" /> : <Copy size={11} />}
@@ -257,7 +300,7 @@ const DatasetCard = ({ dataset, onAiTopics, onStarterCode, index = 0 }) => {
         {/* View Source */}
         <button
           onClick={() => window.open(dataset.source_url, '_blank', 'noopener,noreferrer')}
-          className="inline-flex items-center gap-1 px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:text-[#315CFF] transition-colors"
+          className={`inline-flex items-center gap-1 px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:text-[#315CFF] transition-colors cursor-pointer ${!dataset.doi ? 'ml-auto' : ''}`}
           title="Open in source repository"
         >
           <ExternalLink size={11} />

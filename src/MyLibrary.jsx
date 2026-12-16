@@ -6,11 +6,17 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { 
   ArrowLeft, LogOut, User, Library, Search, Bookmark, 
   Trash2, FolderPlus, Folder, Calendar, BookOpen, Database, 
-  Check, AlertCircle, Loader2, ExternalLink, Pencil, X, Settings, ChevronDown, Copy, CheckCircle
+  Check, AlertCircle, Loader2, ExternalLink, Pencil, X, Settings, ChevronDown, Copy, CheckCircle, Sparkles, Share2, Globe, Link2, MessageSquare
 } from 'lucide-react'
 import WorkspaceLayout from './components/WorkspaceLayout'
+import SocialShareButtons from './components/SocialShareButtons'
+import { BASE_URL } from './utils/api'
+import { buildShareUrl } from './utils/shareUtils'
+import { getDisplayJournal, normalizeQuartile, getQuartileBadgeClasses } from './utils/urlSafety'
 import { 
-  generateCitation, 
+  copyFormattedCitation,
+  getPreferredCitationStyle,
+  getCitationStyleLabel,
   generateBibTeX, 
   generateRIS, 
   generateAPABibliographyText, 
@@ -19,14 +25,28 @@ import {
   downloadFile 
 } from './utils/citationUtils'
 
-const getExternalUrl = (pmid, source) => {
-  if (!pmid) return '';
-  if (source === 'arxiv') return `https://arxiv.org/abs/${pmid}`;
-  if (source === 'scholar') return `https://www.semanticscholar.org/paper/${pmid}`;
-  return `https://pubmed.ncbi.nlm.nih.gov/${pmid}`;
+const getExternalUrl = (paper) => {
+  if (!paper) return '';
+  const directUrl = paper.url || paper.full_metadata?.url || paper.redirection_url || '';
+  if (typeof directUrl === 'string' && /^https?:\/\//i.test(directUrl.trim())) {
+    // Ignore bogus PubMed links saved previously for non-PubMed DOIs
+    if (!(directUrl.includes('pubmed.ncbi.nlm.nih.gov') && (paper.doi || paper.full_metadata?.doi) && paper.source && paper.source !== 'ncbi' && paper.source !== 'pubmed')) {
+      return directUrl.trim();
+    }
+  }
+  const doi = (paper.doi || paper.full_metadata?.doi || '').trim().replace(/^https?:\/\/doi\.org\//i, '');
+  if (doi) return `https://doi.org/${doi}`;
+  const pmid = String(paper.pmid || '').trim();
+  const source = String(paper.source || paper.full_metadata?.source || '').toLowerCase();
+  if (source === 'arxiv' && pmid) return `https://arxiv.org/abs/${pmid}`;
+  if ((source === 'scholar' || source === 'semantic_scholar') && pmid) return `https://www.semanticscholar.org/paper/${pmid}`;
+  if ((source === 'ncbi' || source === 'pubmed' || /^\d+$/.test(pmid)) && pmid) {
+    return `https://pubmed.ncbi.nlm.nih.gov/${pmid}`;
+  }
+  return `https://scholar.google.com/scholar?q=${encodeURIComponent(paper.title || pmid || '')}`;
 };
 
-const MyLibrary = ({ user, onLogout }) => {
+const MyLibrary = ({ user, profile, onLogout }) => {
   const navigate = useNavigate()
   const [bookmarks, setBookmarks] = useState([])
   const [albums, setAlbums] = useState([])
@@ -44,16 +64,112 @@ const MyLibrary = ({ user, onLogout }) => {
   const [editAlbumName, setEditAlbumName] = useState('')
   const [deletingAlbum, setDeletingAlbum] = useState(null)
   const [showZoteroGuide, setShowZoteroGuide] = useState(false)
+  const [shareModalOpen, setShareModalOpen] = useState(false)
+  const [shareVis, setShareVis] = useState('unlisted')
+  const [shareShowAuthor, setShareShowAuthor] = useState(false)
+  const [shareDesc, setShareDesc] = useState('')
+  const [sharingSaving, setSharingSaving] = useState(false)
+  const [sharedColResult, setSharedColResult] = useState(null)
+  const [selectedBookmarkIds, setSelectedBookmarkIds] = useState([])
+
+  const normalizeSavedPaperForAuditor = (bookmark) => {
+    const meta = bookmark?.full_metadata || {}
+    return {
+      ...meta,
+      pmid: meta.pmid || bookmark?.pmid || 'N/A',
+      title: meta.title || bookmark?.title || 'Untitled Paper',
+      journal: getDisplayJournal(meta) || getDisplayJournal(bookmark) || '',
+      doi: meta.doi || bookmark?.doi || '',
+      abstract: meta.abstract || bookmark?.abstract || '',
+      citationCount: Number(meta.citationCount ?? bookmark?.citationCount ?? 0),
+      pdf_url: meta.pdf_url || bookmark?.pdf_url || null,
+      pdf_sources: meta.pdf_sources || [],
+      full_text_url: meta.full_text_url || bookmark?.full_text_url || null,
+      url: meta.url || bookmark?.url || getExternalUrl(bookmark),
+      sources: meta.sources || (bookmark?.source ? [bookmark.source] : []),
+      source: meta.source || bookmark?.source || '',
+      full_metadata: meta,
+    }
+  }
+
+  const toggleBookmarkSelect = (bookmarkId) => {
+    setSelectedBookmarkIds(prev =>
+      prev.includes(bookmarkId)
+        ? prev.filter(id => id !== bookmarkId)
+        : [...prev, bookmarkId]
+    )
+  }
+
+  const launchInResearchAgent = (bookmarksList, mode = 'chat') => {
+    const papers = (bookmarksList || []).map(normalizeSavedPaperForAuditor).filter(p => p.title)
+    if (papers.length === 0) {
+      return toast.error('Select at least 1 saved paper first.')
+    }
+    const targetWorkflow = mode === 'systematic' ? 'systematic' : 'chat'
+    try {
+      sessionStorage.removeItem('auditor_messages')
+      sessionStorage.removeItem('auditor_sessionId')
+      sessionStorage.setItem('auditor_activePapers', JSON.stringify(papers))
+      sessionStorage.setItem('auditor_activeWorkflow', targetWorkflow)
+      sessionStorage.setItem('auditor_autoTrigger', targetWorkflow)
+      sessionStorage.setItem('auditor_chatInitiated', 'true')
+    } catch {
+      // Ignore storage restrictions
+    }
+    navigate('/auditor')
+  }
+
+  const handlePublishCollection = async (nextVis = shareVis, nextShowAuthor = shareShowAuthor) => {
+    const papers = filteredBookmarks.map(b => b.full_metadata || b);
+    if (!papers.length) return toast.error('Add at least 1 paper before sharing.');
+    setSharingSaving(true);
+    setSharedColResult(null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const albumTitle = selectedAlbum === null
+        ? 'Curated Academic Reading List'
+        : (albums.find(a => a.id === selectedAlbum)?.name || 'Curated Reading List');
+      const res = await fetch(`${BASE_URL}/api/share/collections`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({
+          album_id: selectedAlbum || null,
+          title: albumTitle,
+          description: shareDesc || `Curated reading list of ${papers.length} peer-reviewed papers.`,
+          discipline: profile?.academic_field || user?.user_metadata?.academic_field || 'Academic Research',
+          visibility: nextVis,
+          show_author_name: nextShowAuthor,
+          papers: papers.slice(0, 50),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.public_slug) {
+        throw new Error(data.detail || 'Could not share collection.');
+      }
+      setShareVis(data.visibility || nextVis);
+      setShareShowAuthor(Boolean(data.show_author_name));
+      const resolvedUrl = buildShareUrl(`/collections/${data.public_slug}`);
+      setSharedColResult({ ...data, share_url: resolvedUrl });
+      toast.success((data.visibility || nextVis) === 'public' ? 'Collection published to Public Research Library!' : 'Shareable collection link updated!');
+    } catch (err) {
+      toast.error(err?.message || 'Could not save share link.');
+    } finally {
+      setSharingSaving(false);
+    }
+  };
 
   const showToast = (message, type = 'success') => {
     if (type === 'success') toast.success(message)
     else toast.error(message)
   }
 
-  const copyCitation = (paper) => {
-    const citation = generateCitation(paper.full_metadata || paper, 'apa');
-    navigator.clipboard.writeText(citation);
-    toast.success('Citation copied to clipboard!');
+  const copyCitation = async (paper) => {
+    const prefStyle = getPreferredCitationStyle();
+    await copyFormattedCitation(paper.full_metadata || paper, prefStyle);
+    toast.success(`Formatted ${getCitationStyleLabel(prefStyle)} citation copied!`);
   };
 
   const handleExportRIS = (targetPapers = null) => {
@@ -175,17 +291,17 @@ const MyLibrary = ({ user, onLogout }) => {
   const filteredBookmarks = bookmarks.filter(b => b.album_id === selectedAlbum)
 
   return (
-    <WorkspaceLayout user={user} onLogout={onLogout}>
-      {/* Storage Overview Banner */}
-      <div className="mb-8 bg-white rounded-[12px] p-6 border border-[#E5E5DF] shadow-sm text-[#171717] flex flex-col sm:flex-row items-center justify-between gap-6 overflow-hidden relative">
+    <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
+      {/* Saved Papers Header */}
+      <div data-tour="library-header" className="mb-8 bg-white rounded-[12px] p-6 border border-[#E5E5DF] shadow-sm text-[#171717] flex flex-col sm:flex-row items-center justify-between gap-6 overflow-hidden relative">
         <div className="flex items-center gap-4 relative z-10">
           <div className="w-12 h-12 rounded-[8px] bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100 shadow-xs">
             <Library size={24} className="text-emerald-500" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-[#171717] tracking-tight">Storage Overview</h3>
+            <h1 className="text-base font-bold text-[#171717] tracking-tight">Saved Papers</h1>
             <p className="text-[11px] font-semibold text-slate-700 mt-1">
-              You have used <span className="font-bold text-emerald-600">{bookmarks.length}</span> out of <span className="font-bold text-[#171717]">200</span> total paper slots in your library.
+              You have saved <span className="font-bold text-emerald-600">{bookmarks.length}</span> out of <span className="font-bold text-[#171717]">200</span> papers in your library.
             </p>
           </div>
         </div>
@@ -206,7 +322,7 @@ const MyLibrary = ({ user, onLogout }) => {
       <div className="w-full h-full flex flex-col md:flex-row gap-10">
         
         {/* Sidebar */}
-        <aside className="w-full md:w-64 shrink-0 flex flex-col gap-6">
+        <aside data-tour="library-collections" className="w-full md:w-64 shrink-0 flex flex-col gap-6">
           <div className="bg-white rounded-3xl p-6 border border-slate-200/60 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Collections</h3>
@@ -323,7 +439,7 @@ const MyLibrary = ({ user, onLogout }) => {
           <div className="mb-8 flex items-start justify-between gap-4">
             <div>
               <h2 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight leading-[0.95] mb-2">
-                {selectedAlbum === null ? 'General Collection' : albums.find(a => a.id === selectedAlbum)?.name || 'Album'}
+                {selectedAlbum === null ? 'All Saved Papers' : albums.find(a => a.id === selectedAlbum)?.name || 'Collection'}
               </h2>
               <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">
                 {filteredBookmarks.length} {filteredBookmarks.length === 1 ? 'Paper' : 'Papers'}
@@ -332,8 +448,41 @@ const MyLibrary = ({ user, onLogout }) => {
 
             {filteredBookmarks.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareModalOpen(true);
+                    handlePublishCollection(shareVis, shareShowAuthor);
+                  }}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  title="Share or publish this collection with 1-click APA/BibTeX export"
+                >
+                  <Share2 size={14} />
+                  <span>Share Collection</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-tour="library-agent-btn"
+                  onClick={() => {
+                    const chosen = selectedBookmarkIds.length > 0
+                      ? filteredBookmarks.filter(b => selectedBookmarkIds.includes(b.id))
+                      : filteredBookmarks
+                    launchInResearchAgent(chosen, 'chat')
+                  }}
+                  className="px-3.5 py-2 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  title="Send saved papers straight to Research Agent"
+                >
+                  <Sparkles size={14} />
+                  <span>
+                    {selectedBookmarkIds.length > 0
+                      ? `Chat with Selected (${selectedBookmarkIds.length})`
+                      : 'Open in Research Agent'}
+                  </span>
+                </button>
+
                 {/* Zotero & Mendeley Bridge 1-Click Buttons */}
-                <div className="hidden sm:flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80">
+                <div data-tour="library-citations" className="hidden sm:flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80">
                   <button
                     onClick={() => handleExportRIS()}
                     className="px-3 py-1.5 bg-white hover:bg-purple-50 text-purple-700 hover:border-purple-200 border border-slate-200/80 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
@@ -475,25 +624,106 @@ const MyLibrary = ({ user, onLogout }) => {
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredBookmarks.map((bookmark, idx) => (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-2">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filteredBookmarks.length > 0 && filteredBookmarks.every(b => selectedBookmarkIds.includes(b.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedBookmarkIds(filteredBookmarks.map(b => b.id))
+                      } else {
+                        setSelectedBookmarkIds([])
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-slate-300 text-[#315CFF] accent-[#315CFF] cursor-pointer"
+                  />
+                  <span>Select All ({filteredBookmarks.length})</span>
+                </label>
+
+                {selectedBookmarkIds.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-black text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
+                      {selectedBookmarkIds.length} Selected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => launchInResearchAgent(
+                        filteredBookmarks.filter(b => selectedBookmarkIds.includes(b.id)),
+                        'chat'
+                      )}
+                      className="px-3 py-1.5 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    >
+                      <MessageSquare size={13} /> Chat with Paper{selectedBookmarkIds.length > 1 ? 's' : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => launchInResearchAgent(
+                        filteredBookmarks.filter(b => selectedBookmarkIds.includes(b.id)),
+                        'systematic'
+                      )}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                    >
+                      <Sparkles size={13} /> Systematic Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBookmarkIds([])}
+                      className="px-2 py-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {filteredBookmarks.map((bookmark, idx) => {
+                const displayJournal = getDisplayJournal(bookmark.full_metadata || bookmark);
+                const displayQuartile = normalizeQuartile(bookmark.full_metadata || bookmark);
+                const citCount = Number(bookmark.full_metadata?.citationCount ?? bookmark.citationCount ?? 0);
+                const isChecked = selectedBookmarkIds.includes(bookmark.id);
+                return (
                 <motion.div
                   key={bookmark.id}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ delay: idx * 0.05 }}
+                  transition={{ delay: idx * 0.03 }}
                   exit={{ opacity: 0 }}
-                  className="group bg-white rounded-3xl border border-slate-200/60 hover:border-blue-300 shadow-sm hover:shadow-[0_16px_48px_-12px_rgba(0,0,0,0.08)] transition-all duration-300 p-6 flex items-start gap-6 cursor-pointer"
+                  className={`group bg-white rounded-3xl border shadow-sm hover:shadow-[0_16px_48px_-12px_rgba(0,0,0,0.08)] transition-all duration-300 p-6 flex items-start gap-4 sm:gap-6 cursor-pointer ${
+                    isChecked ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200/60 hover:border-blue-300'
+                  }`}
                   onClick={() => setSelectedDetailPaper(bookmark)}
                 >
+                  <div className="pt-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleBookmarkSelect(bookmark.id)}
+                      aria-label={`Select ${bookmark.title}`}
+                      className="w-4 h-4 rounded border-slate-300 text-[#315CFF] accent-[#315CFF] cursor-pointer"
+                    />
+                  </div>
                   <div className="flex-1 min-w-0">
                     <h3 className="text-lg font-black text-slate-900 leading-snug mb-3 group-hover:text-blue-600 transition-colors">
                       {bookmark.title}
                     </h3>
                     <div className="flex flex-wrap items-center gap-3">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[9px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-widest">
-                        <BookOpen size={10} />
-                        {bookmark.journal || 'Unknown Journal'}
-                      </span>
+                      {displayJournal && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[9px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-widest">
+                          <BookOpen size={10} />
+                          {displayJournal}
+                        </span>
+                      )}
+                      {displayQuartile && (
+                        <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-[9px] font-black border uppercase tracking-widest ${getQuartileBadgeClasses(displayQuartile)}`}>
+                          {displayQuartile}
+                        </span>
+                      )}
+                      {citCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200 uppercase tracking-widest">
+                          {citCount.toLocaleString()} Citations
+                        </span>
+                      )}
                       {(bookmark.full_metadata?.verified_metadata || bookmark.full_metadata?.sources?.length > 1) && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-black bg-indigo-50 border border-indigo-100 text-indigo-750 uppercase tracking-widest shadow-sm">
                           <CheckCircle size={10} className="text-indigo-500" />
@@ -502,18 +732,18 @@ const MyLibrary = ({ user, onLogout }) => {
                       )}
                       <span className="inline-flex items-center gap-1.5 text-[9px] font-black text-slate-400 uppercase tracking-widest">
                         <Database size={10} />
-                        PMID: {bookmark.pmid}
+                        {bookmark.full_metadata?.doi ? `DOI: ${bookmark.full_metadata.doi}` : /^\d+$/.test(String(bookmark.pmid || '')) ? `PMID: ${bookmark.pmid}` : `ID: ${bookmark.pmid || '—'}`}
                       </span>
                     </div>
                   </div>
 
                   <div className="shrink-0 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
                     <a
-                      href={bookmark.url || getExternalUrl(bookmark.pmid, bookmark.source)}
+                      href={getExternalUrl(bookmark)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 transition-all"
-                      title="View on PubMed"
+                      title="Open Original Paper"
                     >
                       <ExternalLink size={16} />
                     </a>
@@ -531,7 +761,7 @@ const MyLibrary = ({ user, onLogout }) => {
                     </button>
                   </div>
                 </motion.div>
-              ))}
+              );})}
             </div>
           )}
         </div>
@@ -556,6 +786,14 @@ const MyLibrary = ({ user, onLogout }) => {
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold uppercase tracking-wider mb-2">
                     {selectedDetailPaper.source || 'Database'} Record
                   </span>
+                  {(() => {
+                    const modalQ = normalizeQuartile(selectedDetailPaper.full_metadata || selectedDetailPaper);
+                    return modalQ ? (
+                      <span className={`ml-2 inline-flex items-center px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider ${getQuartileBadgeClasses(modalQ)}`}>
+                        SJR {modalQ}
+                      </span>
+                    ) : null;
+                  })()}
                   {(selectedDetailPaper.full_metadata?.verified_metadata || selectedDetailPaper.full_metadata?.sources?.length > 1) && (
                     <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-750 text-[9px] font-black uppercase tracking-wider shadow-sm">
                       <CheckCircle size={10} className="text-indigo-500" />
@@ -622,8 +860,10 @@ const MyLibrary = ({ user, onLogout }) => {
                     </p>
                   </div>
                   <div className="p-3 bg-white border border-slate-200/60 rounded-2xl">
-                    <h5 className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-1">PMID</h5>
-                    <p className="text-xs font-bold text-slate-700">
+                    <h5 className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-1">
+                      {/^\d+$/.test(String(selectedDetailPaper.pmid || '')) ? 'PMID' : 'Record ID'}
+                    </h5>
+                    <p className="text-xs font-bold text-slate-700 truncate">
                       {selectedDetailPaper.pmid || '—'}
                     </p>
                   </div>
@@ -639,9 +879,9 @@ const MyLibrary = ({ user, onLogout }) => {
               </div>
 
               {/* Footer */}
-              <div className="p-4 border-t border-slate-200 bg-white flex items-center justify-between shrink-0 gap-3">
+              <div className="p-4 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between shrink-0 gap-3">
                 <a
-                  href={selectedDetailPaper.url || getExternalUrl(selectedDetailPaper.pmid, selectedDetailPaper.source)}
+                  href={getExternalUrl(selectedDetailPaper)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
@@ -649,7 +889,18 @@ const MyLibrary = ({ user, onLogout }) => {
                   <ExternalLink size={14} />
                   View Original
                 </a>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => {
+                      const paperObj = selectedDetailPaper
+                      setSelectedDetailPaper(null)
+                      launchInResearchAgent([paperObj], 'chat')
+                    }}
+                    className="px-4 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <MessageSquare size={14} />
+                    Chat with Paper
+                  </button>
                   <button
                     onClick={() => copyCitation(selectedDetailPaper)}
                     className="px-4 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
@@ -743,6 +994,77 @@ const MyLibrary = ({ user, onLogout }) => {
           </div>
         )}
       </AnimatePresence>
+
+      {shareModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-3xl p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Share2 size={18} className="text-emerald-600" />
+                <h3 className="text-base font-black text-slate-900">Share Paper Collection</h3>
+              </div>
+              <button type="button" onClick={() => setShareModalOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={shareDesc}
+              onChange={(e) => setShareDesc(e.target.value)}
+              placeholder="Short description for readers (optional)..."
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-[#315CFF]"
+            />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handlePublishCollection('unlisted', shareShowAuthor)}
+                className={`p-3 rounded-2xl border text-left cursor-pointer ${shareVis === 'unlisted' ? 'border-[#315CFF] bg-blue-50/70' : 'border-slate-200'}`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                  <Link2 size={14} className="text-[#315CFF]" /> Unlisted Link
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Only link holders · Hidden from Google</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePublishCollection('public', shareShowAuthor)}
+                className={`p-3 rounded-2xl border text-left cursor-pointer ${shareVis === 'public' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                  <Globe size={14} className="text-emerald-600" /> Publish to Library
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">SEO URL indexed on Google Search</p>
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer">
+              <span>Show my display name (otherwise Anonymous Researcher)</span>
+              <input
+                type="checkbox"
+                checked={shareShowAuthor}
+                onChange={(e) => handlePublishCollection(shareVis, e.target.checked)}
+                className="w-4 h-4 accent-[#315CFF]"
+              />
+            </label>
+
+            {sharingSaving ? (
+              <div className="py-4 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                <Loader2 size={14} className="animate-spin text-[#315CFF]" /> Saving link...
+              </div>
+            ) : sharedColResult?.share_url ? (
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <p className="text-[11px] font-mono text-slate-600 truncate">{sharedColResult.share_url}</p>
+                <SocialShareButtons
+                  url={sharedColResult.share_url}
+                  shareText={`Curated research reading list (${sharedColResult.paper_count} papers) on ScholarHub AI`}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </WorkspaceLayout>
   )
 }

@@ -1,6 +1,34 @@
 {
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "https://api.scholarhub-ai.com/sitemap.xml"
+    },
+    {
+      "source": "/api/public/og-card/:kind/:slug",
+      "destination": "https://api.scholarhub-ai.com/api/public/og-card/:kind/:slug"
+    },
+    {
+      "source": "/r/:slug",
+      "destination": "/api/share-meta?kind=report&slug=:slug"
+    },
+    {
+      "source": "/collections/:slug",
+      "destination": "/api/share-meta?kind=collection&slug=:slug"
+    },
+    {
+      "source": "/researcher/:username",
+      "destination": "/api/share-meta?kind=researcher&slug=:username"
+    },
+    {
+      "source": "/share-card/:id",
+      "destination": "/api/share-meta?kind=card&slug=:id"
+    },
+    {
+      "source": "/dna/:token",
+      "destination": "/api/share-meta?kind=dna&slug=:token"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

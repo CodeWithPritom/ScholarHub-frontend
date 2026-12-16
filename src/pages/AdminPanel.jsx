@@ -8,13 +8,20 @@ import {
   Server, Database, Cpu, ArrowUp, DollarSign, Layers, ChevronLeft, ChevronRight, Sliders, Terminal,
   Percent, CheckCircle2, XCircle, HardDrive, Flame, TrendingUp,
   Eye, EyeOff, Plus, Copy, MessageSquare, Lock, LayoutGrid, Building2,
-  ShieldAlert, Mail
+  ShieldAlert, Mail, Download, BarChart3, ChevronDown, Gift
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { BASE_URL, fireSessionExpired } from '../utils/api'
 import { APICostObservability } from '../components/admin/APICostObservability'
 import { SecuritySOC } from '../components/admin/SecuritySOC'
 import { EmailBroadcastCenter } from '../components/admin/EmailBroadcastCenter'
+import { PartnerLabsManager } from '../components/admin/PartnerLabsManager'
+import { ExecutiveOverview } from '../components/admin/ExecutiveOverview'
+import { UserInspectorDrawer } from '../components/admin/UserInspectorDrawer'
+import { RetentionDigestPanel } from '../components/admin/RetentionDigestPanel'
+import { LiveSystemHealthPanel } from '../components/admin/LiveSystemHealthPanel'
+import { AdminAuditLogPanel } from '../components/admin/AdminAuditLogPanel'
+import { ContentStudioManager } from '../components/admin/ContentStudioManager'
 
 // Status Badge Component
 const StatusBadge = ({ status }) => {
@@ -159,7 +166,7 @@ const AIRoutingSettings = ({ authToken, apiFetch }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-800">Dual-Source AI Resolver</h2>
-          <p className="text-sm text-slate-500">Configure database overrides for AI models to safely bypass Vercel ENV defaults.</p>
+          <p className="text-sm text-slate-500">Configure database overrides for AI models to safely override Backend ENV (Render / DietPi) defaults.</p>
         </div>
         <button onClick={fetchRouting} className="flex items-center gap-2 px-4 py-2 bg-slate-100 rounded-xl font-semibold hover:bg-slate-200 transition-colors shadow-sm text-slate-700 text-sm">
           <RefreshCcw size={16} className={loading ? "animate-spin" : ""} /> Refresh Status
@@ -170,7 +177,7 @@ const AIRoutingSettings = ({ authToken, apiFetch }) => {
         {providersList.map(p => {
           const fs = formStates[p] || {}
           const stat = stats[p] || {}
-          const winning = fs.use_db_config ? 'Database Override' : 'Vercel ENV'
+          const winning = fs.use_db_config ? 'Database Override' : 'Backend ENV (Render / DietPi)'
           const envWins = (stat['env_default']?.success || 0) + (stat['env_default']?.failed || 0)
           const dbWins = (stat['database_override']?.success || 0) + (stat['database_override']?.failed || 0)
           const liveSource = fs.use_db_config ? 'database_override' : 'env_default'
@@ -1529,7 +1536,14 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
 
   // Sidebar navigation state (supports deep link ?tab=security or ?tab=broadcasts)
   const urlTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null
-  const [activeTab, setActiveTab] = useState(urlTab || defaultTab || 'overview')
+  const [activeTab, setActiveTab] = useState(() => {
+    const raw = urlTab || defaultTab || 'overview';
+    return raw === 'organizations' ? 'partner_labs' : raw;
+  })
+  const [analyticsDays, setAnalyticsDays] = useState(30)
+  const [aiSubTab, setAiSubTab] = useState('costs')
+  const [sysSubTab, setSysSubTab] = useState('probes')
+  const [collapsedGroups, setCollapsedGroups] = useState({})
 
   // Command Center Metrics State
   const [metrics, setMetrics] = useState(null)
@@ -1599,7 +1613,17 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   const [loadingPayments, setLoadingPayments] = useState(false)
   const [coupons, setCoupons] = useState([])
   const [loadingCoupons, setLoadingCoupons] = useState(false)
-  const [newCoupon, setNewCoupon] = useState({ code: '', discount_percent: 20, max_uses: 50, expires_at: '', applicable_packages: ['both'] })
+  const [newCoupon, setNewCoupon] = useState({
+    code: '',
+    discount_percent: 20,
+    max_uses: 50,
+    expires_at: '',
+    applicable_packages: ['both'],
+    is_public_promo: false,
+    promo_headline: '',
+    promo_badge_text: '',
+    promo_target_audience: 'non_pro',
+  })
   const [creatingCoupon, setCreatingCoupon] = useState(false)
   const [couponMsg, setCouponMsg] = useState(null)
 
@@ -1887,9 +1911,9 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     if (!authToken || !isAdmin) return
     if (activeTab === 'users') {
       fetchAllUsers(userPage, searchTerm, tierFilter, statusFilter, userLimit)
-    } else if (activeTab === 'intelligence') {
+    } else if (activeTab === 'system_health' && sysSubTab === 'intelligence') {
       fetchIntelStatus()
-    } else if (activeTab === 'upstash') {
+    } else if (activeTab === 'system_health' && sysSubTab === 'upstash') {
       fetchUpstashMgmt()
     } else if (activeTab === 'payments') {
       fetchPendingPayments()
@@ -1900,7 +1924,30 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     } else if (activeTab === 'feedback') {
       fetchFeedback()
     }
-  }, [authToken, isAdmin, activeTab, userPage, tierFilter, statusFilter, userLimit])
+  }, [authToken, isAdmin, activeTab, sysSubTab, userPage, tierFilter, statusFilter, userLimit])
+
+  const handleExportCsv = async (dataset) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Session expired.')
+      const res = await fetch(`${BASE_URL}/api/admin/command/export-csv?dataset=${encodeURIComponent(dataset)}&days=${analyticsDays}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` }
+      })
+      if (!res.ok) throw new Error('Could not generate CSV export.')
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `scholarhub_${dataset}.csv`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success(`Exported ${dataset}.csv`)
+    } catch (err) {
+      toast.error(err.message || 'CSV export failed.')
+    }
+  }
 
   const handlePostAnnouncement = async (e) => {
     e.preventDefault()
@@ -1968,18 +2015,50 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
           max_uses: Number(newCoupon.max_uses) || 1,
           expires_at: newCoupon.expires_at || null,
           applicable_tier: tierVal,
-          applicable_packages: selectedPkgs
+          applicable_packages: selectedPkgs,
+          is_public_promo: Boolean(newCoupon.is_public_promo),
+          promo_headline: newCoupon.promo_headline?.trim() || null,
+          promo_badge_text: newCoupon.promo_badge_text?.trim() || null,
+          promo_target_audience: newCoupon.promo_target_audience || 'non_pro',
         })
       })
       setCouponMsg({ type: 'success', text: res.message || 'Coupon created successfully' })
       toast.success(res.message || 'Coupon created successfully!')
-      setNewCoupon({ code: '', discount_percent: 20, max_uses: 50, expires_at: '', applicable_packages: ['both'] })
+      setNewCoupon({
+        code: '',
+        discount_percent: 20,
+        max_uses: 50,
+        expires_at: '',
+        applicable_packages: ['both'],
+        is_public_promo: false,
+        promo_headline: '',
+        promo_badge_text: '',
+        promo_target_audience: 'non_pro',
+      })
       fetchCoupons()
     } catch (err) { 
       setCouponMsg({ type: 'error', text: err.message }) 
       toast.error(err.message)
     }
     finally { setCreatingCoupon(false) }
+  }
+
+  const handleTogglePublicPromo = async (coupon) => {
+    try {
+      const nextState = !coupon.is_public_promo
+      await apiFetch(`/api/admin/coupons/${coupon.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_public_promo: nextState }),
+      })
+      toast.success(
+        nextState
+          ? `${coupon.code} is now live as a Site-Wide Gift Offer!`
+          : `${coupon.code} removed from Site-Wide Gift Offers.`
+      )
+      fetchCoupons()
+    } catch (err) {
+      toast.error(err.message || 'Failed to toggle site-wide gift offer.')
+    }
   }
 
   const handleDeleteCoupon = async (id) => {
@@ -1990,40 +2069,9 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     } catch (err) { toast.error(err.message) }
   }
 
-  const handleOpenUserModal = async (u) => {
+  const handleOpenUserModal = (u) => {
     setSelectedUser(u)
-    setSelectedUserDeepDive(null)
     setShowUserModal(true)
-    setLoadingDeepDive(true)
-    setTierMessage(null)
-    setZapMessage(null)
-    setActionMessage(null)
-    setDurationMonths(1)
-    setCustomExpiryDate('')
-
-    const fallbackTier = u?.current_tier || u?.user_tier || 'free'
-    setSelectedTier(fallbackTier === 'free' ? 'starter' : fallbackTier)
-    setCustomZapCredits(u?.compute_credits ?? (fallbackTier === 'pro' ? 3000 : fallbackTier === 'starter' ? 1500 : 500))
-
-    try {
-      const params = new URLSearchParams()
-      if (u?.id) params.set('user_id', u.id)
-      if (u?.email) params.set('email', u.email)
-      const data = await apiFetch(`/api/admin/users/search?${params.toString()}`, { method: 'GET' })
-      setSelectedUserDeepDive(data)
-      setSelectedTier(data?.current_tier || 'starter')
-      setCustomZapCredits(data?.compute_credits ?? (data?.current_tier === 'pro' ? 3000 : data?.current_tier === 'starter' ? 1500 : 500))
-    } catch (err) {
-      console.error(err)
-      toast.error(err?.message || 'Could not load live user details; showing directory data.')
-      setSelectedUserDeepDive({
-        ...u,
-        current_tier: fallbackTier,
-        status: u?.status || 'active',
-      })
-    } finally {
-      setLoadingDeepDive(false)
-    }
   }
 
   const handleActivatePlan = async () => {
@@ -2103,8 +2151,8 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
     finally { setActionLoading(null) }
   }
 
-  const handleDeleteUserPermanent = async () => {
-    const targetUser = selectedUserDeepDive || selectedUser
+  const handleDeleteUserPermanent = async (overrideUser = null) => {
+    const targetUser = overrideUser || selectedUserDeepDive || selectedUser
     if (!targetUser?.id) return;
     const userEmail = targetUser.email || 'this user';
     const confirmDelete = window.confirm(
@@ -2192,25 +2240,24 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
         </div>
       </header>
 
-      {/* Mobile Horizontal Navigation Tab Bar */}
+      {/* Mobile Horizontal Navigation Tab Bar (5 Executive Groups flattened cleanly) */}
       <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none whitespace-nowrap z-20 shrink-0">
         {[
           { id: 'overview', label: 'Overview', icon: LayoutDashboardIcon },
-          { id: 'security', label: 'SOC Security', icon: ShieldAlert },
-          { id: 'broadcasts', label: 'Broadcasts', icon: Mail },
-          { id: 'tiers', label: 'Tiers', icon: Layers },
-          { id: 'organizations', label: 'Labs', icon: Building2 },
-          { id: 'api_monitoring', label: 'API & Costs', icon: DollarSign },
-          { id: 'ai_routing', label: 'AI Engine', icon: Cpu },
-          { id: 'ai_gateway', label: 'AI Gateway', icon: Sliders },
-          { id: 'upstash', label: 'Upstash', icon: Database },
-          { id: 'intelligence', label: 'Intelligence', icon: Radio },
+          { id: 'analytics', label: 'Analytics', icon: BarChart3 },
           { id: 'users', label: 'Users', icon: Users },
+          { id: 'partner_labs', label: 'Labs (5A)', icon: Building2 },
+          { id: 'feedback', label: 'Feedback', icon: MessageSquare },
+          { id: 'retention', label: 'Digest', icon: Mail },
+          { id: 'broadcasts', label: 'Broadcasts', icon: Mail },
+          { id: 'announcements', label: 'Announce', icon: Megaphone },
           { id: 'payments', label: 'Payments', icon: CreditCard, badge: pendingPayments.length },
           { id: 'coupons', label: 'Coupons', icon: Percent },
-          { id: 'announcements', label: 'Announce', icon: Megaphone },
-          { id: 'feedback', label: 'Feedback', icon: MessageSquare },
-          { id: 'logs', label: 'Logs', icon: Terminal }
+          { id: 'tiers', label: 'Tiers', icon: Layers },
+          { id: 'system_health', label: 'System Health', icon: Activity },
+          { id: 'ai_routing', label: 'AI & Costs', icon: Cpu },
+          { id: 'security', label: 'SOC Security', icon: ShieldAlert },
+          { id: 'audit_logs', label: 'Audit Log', icon: ShieldCheck }
         ].map(tab => {
           const Icon = tab.icon
           const active = activeTab === tab.id
@@ -2236,291 +2283,197 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
         })}
       </div>
 
-      {/* ── Main Layout: Sidebar + Dashboard ── */}
+      {/* ── Main Layout: Collapsible 5-Group Executive Sidebar + Content ── */}
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
-        {/* Navigation Sidebar */}
-        <aside className="w-64 bg-white border-r border-slate-200/90 p-4 shrink-0 flex flex-col justify-between hidden md:flex">
-          <div className="space-y-1">
-            <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-widest px-3 mb-2 block">Command Menu</span>
-            
+        <aside className="w-68 bg-white border-r border-slate-200/90 p-4 shrink-0 flex flex-col justify-between hidden md:flex overflow-y-auto">
+          <div className="space-y-4">
             {[
-              { id: 'overview', label: 'Overview & Health', icon: LayoutDashboardIcon },
-              { id: 'security', label: 'Security & WAF SOC', icon: ShieldAlert },
-              { id: 'broadcasts', label: 'Email Broadcasts', icon: Mail },
-              { id: 'tiers', label: 'Tiers & Quotas', icon: Layers },
-              { id: 'organizations', label: 'Institutional Labs', icon: Building2 },
-              { id: 'api_monitoring', label: 'API & Cost Center', icon: DollarSign },
-              { id: 'ai_routing', label: 'AI Resolver Engine', icon: Cpu },
-              { id: 'ai_gateway', label: 'Universal AI Gateway', icon: Sliders },
-              { id: 'upstash', label: 'Upstash & DB Metrics', icon: Database },
-              { id: 'intelligence', label: 'Intelligence Hub', icon: Radio },
-              { id: 'users', label: 'User Directory', icon: Users },
-              { id: 'payments', label: 'Manual Payments', icon: CreditCard, badge: pendingPayments.length },
-              { id: 'coupons', label: 'Discounts & Coupons', icon: Percent },
-              { id: 'announcements', label: 'Announcements', icon: Megaphone },
-              { id: 'feedback', label: 'User Feedback', icon: MessageSquare },
-              { id: 'logs', label: 'System Logs', icon: Terminal }
-            ].map(tab => {
-              const Icon = tab.icon
-              const active = activeTab === tab.id
+              {
+                groupKey: 'exec',
+                groupLabel: 'Executive Overview',
+                items: [
+                  { id: 'overview', label: 'Command Overview', icon: LayoutDashboardIcon },
+                  { id: 'analytics', label: 'Product Analytics', icon: BarChart3 },
+                ],
+              },
+              {
+                groupKey: 'users',
+                groupLabel: 'Users & Collaboration',
+                items: [
+                  { id: 'users', label: 'User Directory', icon: Users },
+                  { id: 'partner_labs', label: 'Research Labs (5A)', icon: Building2 },
+                  { id: 'feedback', label: 'User Feedback', icon: MessageSquare },
+                ],
+              },
+              {
+                groupKey: 'growth',
+                groupLabel: 'Growth & Retention',
+                items: [
+                  { id: 'retention', label: 'Weekly Digest & Bell', icon: Mail },
+                  { id: 'broadcasts', label: 'Email Broadcasts', icon: Mail },
+                  { id: 'announcements', label: 'Announcements', icon: Megaphone },
+                ],
+              },
+              {
+                groupKey: 'revenue',
+                groupLabel: 'Revenue & Plans',
+                items: [
+                  { id: 'payments', label: 'Manual Payments', icon: CreditCard, badge: pendingPayments.length },
+                  { id: 'coupons', label: 'Discounts & Coupons', icon: Percent },
+                  { id: 'tiers', label: 'Tiers & Quotas', icon: Layers },
+                ],
+              },
+              {
+                groupKey: 'system',
+                groupLabel: 'System & Security',
+                items: [
+                  { id: 'system_health', label: 'Live System Health', icon: Activity },
+                  { id: 'ai_routing', label: 'AI Routing & Costs', icon: Cpu },
+                  { id: 'security', label: 'Security & WAF SOC', icon: ShieldAlert },
+                  { id: 'audit_logs', label: 'Admin Audit Log', icon: ShieldCheck },
+                ],
+              },
+            ].map(grp => {
+              const isCollapsed = Boolean(collapsedGroups[grp.groupKey])
               return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    active 
-                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20' 
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Icon size={16} className={active ? 'text-white' : 'text-slate-500'} />
-                    {tab.label}
-                  </div>
-                  {tab.badge > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
+                <div key={grp.groupKey} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups(prev => ({ ...prev, [grp.groupKey]: !prev[grp.groupKey] }))}
+                    className="w-full flex items-center justify-between px-3 py-1 text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-widest cursor-pointer"
+                  >
+                    <span>{grp.groupLabel}</span>
+                    <ChevronDown size={12} className={`transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
+                  </button>
+                  {!isCollapsed && grp.items.map(tab => {
+                    const Icon = tab.icon
+                    const active = activeTab === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                          active 
+                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20' 
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Icon size={15} className={active ? 'text-white' : 'text-slate-500'} />
+                          <span>{tab.label}</span>
+                        </div>
+                        {tab.badge > 0 && (
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
               )
             })}
           </div>
 
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+          <div className="p-3.5 mt-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-bold text-slate-500">API Health</span>
-              <span className="font-mono text-emerald-600 font-extrabold">{latency ? `${latency}ms` : 'Connecting...'}</span>
+              <span className="font-bold text-slate-500">API Response</span>
+              <span className="font-mono text-emerald-600 font-extrabold">{latency ? `${latency}ms` : 'Ready'}</span>
             </div>
             <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-              <div className="h-full bg-emerald-500 w-full animate-pulse" />
+              <div className="h-full bg-emerald-500 w-full" />
             </div>
           </div>
         </aside>
 
         {/* Dashboard Content */}
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+          {(activeTab === 'overview' || activeTab === 'analytics') && (
+            <ExecutiveOverview
+              apiFetch={apiFetch}
+              view={activeTab}
+              days={analyticsDays}
+              setDays={setAnalyticsDays}
+              onNavigateTab={setActiveTab}
+              onExportCsv={handleExportCsv}
+            />
+          )}
+
+          {activeTab === 'retention' && (
+            <RetentionDigestPanel apiFetch={apiFetch} />
+          )}
+
+          {activeTab === 'audit_logs' && (
+            <AdminAuditLogPanel apiFetch={apiFetch} onExportCsv={handleExportCsv} />
+          )}
+
           {activeTab === 'security' && (
             <SecuritySOC apiFetch={apiFetch} />
           )}
           {activeTab === 'broadcasts' && (
             <EmailBroadcastCenter apiFetch={apiFetch} adminEmail={user?.email || 'admin@scholarhub-ai.com'} />
           )}
-          {activeTab === 'api_monitoring' && (
-            <APICostObservability apiFetch={apiFetch} />
-          )}
+
           {activeTab === 'ai_routing' && (
-            <AIRoutingSettings authToken={authToken} apiFetch={apiFetch} />
-          )}
-          {activeTab === 'ai_gateway' && (
-            <AIGatewaySettings apiFetch={apiFetch} />
-          )}
-          
-          {activeTab === 'overview' && (
-            <div className="space-y-8">
-              {/* Overview Metrics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 w-fit shadow-xs">
                 {[
-                  { title: 'Total Registered Users', val: stats.total_users, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50 border-blue-200' },
-                  { title: 'Active Subscribers', val: stats.active_subscribers, icon: Zap, color: 'text-purple-600', bg: 'bg-purple-50 border-purple-200' },
-                  { title: 'Pro Tier Members', val: stats.tier_counts?.pro || 0, icon: ShieldCheck, color: 'text-indigo-600', bg: 'bg-indigo-50 border-indigo-200' },
-                  { title: 'Starter Tier Members', val: stats.tier_counts?.starter || 0, icon: Ticket, color: 'text-emerald-600', bg: 'bg-emerald-50 border-emerald-200' }
-                ].map((m, idx) => {
-                  const Icon = m.icon
-                  return (
-                    <div key={idx} className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs flex items-center justify-between">
-                      <div>
-                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{m.title}</span>
-                        <div className="text-2xl font-black text-slate-900 mt-1">{m.val}</div>
-                      </div>
-                      <div className={`w-12 h-12 rounded-2xl ${m.bg} border flex items-center justify-center ${m.color}`}>
-                        <Icon size={22} />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Financial Dashboard */}
-              <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-                  <div>
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                      <TrendingUp size={16} className="text-emerald-500" /> Platform Financial Overview
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5 font-medium">Estimated monthly revenue, costs, and profit margin in BDT (৳)</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Est. Gross MRR</span>
-                    <div className="text-2xl font-black text-slate-900 mt-1">
-                      ৳{(((stats?.tier_counts?.starter || 0) * 199) + ((stats?.tier_counts?.pro || 0) * 499)).toLocaleString()}
-                    </div>
-                    <span className="text-[10px] text-emerald-600 font-bold block mt-1">
-                      ~${((((stats?.tier_counts?.starter || 0) * 199) + ((stats?.tier_counts?.pro || 0) * 499)) / 120).toFixed(1)} USD / mo
-                    </span>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Platform & API Cost</span>
-                    <div className="text-2xl font-black text-slate-900 mt-1">
-                      ৳{Math.round((7.00 + (upstashMgmt?.estimated_monthly_burn_usd || 1.50)) * 120).toLocaleString()}
-                    </div>
-                    <span className="text-[10px] text-slate-500 font-bold block mt-1">
-                      Render ($7) + Upstash + Tokens (~${(7.00 + (upstashMgmt?.estimated_monthly_burn_usd || 1.50)).toFixed(2)})
-                    </span>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Net Monthly Profit</span>
-                    {(() => {
-                      const gross = ((stats?.tier_counts?.starter || 0) * 199) + ((stats?.tier_counts?.pro || 0) * 499);
-                      const cost = Math.round((7.00 + (upstashMgmt?.estimated_monthly_burn_usd || 1.50)) * 120);
-                      const net = gross - cost;
-                      return (
-                        <>
-                          <div className={`text-2xl font-black mt-1 ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            ৳{net.toLocaleString()}
-                          </div>
-                          <span className="text-[10px] text-slate-500 block mt-1">
-                            {net >= 0 ? `~+$${(net / 120).toFixed(1)} Net Revenue` : 'Below Breakeven'}
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Net Profit Margin</span>
-                    {(() => {
-                      const gross = ((stats?.tier_counts?.starter || 0) * 199) + ((stats?.tier_counts?.pro || 0) * 499);
-                      const cost = Math.round((7.00 + (upstashMgmt?.estimated_monthly_burn_usd || 1.50)) * 120);
-                      const net = gross - cost;
-                      const margin = gross > 0 ? Math.round((net / gross) * 100) : 0;
-                      return (
-                        <>
-                          <div className="text-2xl font-black text-indigo-600 mt-1">
-                            {gross > 0 ? `${margin}%` : '0%'}
-                          </div>
-                          <span className="text-[10px] text-emerald-600 font-bold block mt-1">
-                            {gross > 0 && margin > 70 ? '🔥 High SaaS Margin' : 'Profitable Operations'}
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </div>
-                </div>
-              </div>
-
-              {/* Infrastructure Cost & Burn Rate Analytics Box */}
-              <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-                  <div>
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                      <Flame size={16} className="text-amber-500" /> SaaS Infrastructure & API Burn Rate Estimate
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5 font-medium">Real-time compute & API endpoint cost breakdown</p>
-                  </div>
-                  <span className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs font-black">
-                    Est. Total Burn: ${upstashMgmt?.estimated_monthly_burn_usd !== undefined ? upstashMgmt.estimated_monthly_burn_usd.toFixed(2) : '0.00'} / mo
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Upstash Redis</span>
-                    <div className="text-xl font-black text-slate-900 mt-1">${upstashMgmt?.breakdown?.upstash_redis_usd !== undefined ? upstashMgmt.breakdown.upstash_redis_usd.toFixed(2) : '0.00'} <span className="text-xs font-normal text-slate-500">/mo</span></div>
-                    <span className="text-[10px] text-slate-500 block mt-1">Keys: {upstashMgmt?.redis_mgmt?.keys_count || 0}</span>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Upstash Vector (768d)</span>
-                    <div className="text-xl font-black text-slate-900 mt-1">${upstashMgmt?.breakdown?.upstash_vector_usd !== undefined ? upstashMgmt.breakdown.upstash_vector_usd.toFixed(2) : '0.00'} <span className="text-xs font-normal text-slate-500">/mo</span></div>
-                    <span className="text-[10px] text-slate-500 block mt-1">Vectors: {upstashMgmt?.vector_mgmt?.vector_count || 0}</span>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Groq & LLM APIs</span>
-                    <div className="text-xl font-black text-slate-900 mt-1">${upstashMgmt?.breakdown?.ai_inference_usd !== undefined ? upstashMgmt.breakdown.ai_inference_usd.toFixed(2) : '0.00'} <span className="text-xs font-normal text-slate-500">/mo</span></div>
-                    <span className="text-[10px] text-slate-500 block mt-1">Llama 3.3 70B & DeepSeek</span>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Supabase Database</span>
-                    <div className="text-xl font-black text-slate-900 mt-1">${upstashMgmt?.breakdown?.supabase_db_usd !== undefined ? upstashMgmt.breakdown.supabase_db_usd.toFixed(2) : '0.00'} <span className="text-xs font-normal text-slate-500">/mo</span></div>
-                    <span className="text-[10px] text-emerald-600 font-bold block mt-1">Free Tier Active</span>
-                  </div>
-                </div>
-
-                {/* Operational Control Buttons */}
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3">
-                  <span className="text-xs font-black uppercase text-slate-500 mr-2">Operational Controls:</span>
-                  
+                  { id: 'costs', label: 'API & Cost Center' },
+                  { id: 'resolver', label: 'AI Resolver Engine' },
+                  { id: 'gateway', label: 'Universal AI Gateway' },
+                ].map(st => (
                   <button
-                    onClick={handleFlushCache}
-                    disabled={opLoading === 'flush'}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    key={st.id}
+                    type="button"
+                    onClick={() => setAiSubTab(st.id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                      aiSubTab === st.id ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
                   >
-                    {opLoading === 'flush' ? <Loader2 size={14} className="animate-spin" /> : <HardDrive size={14} />} Flush Redis Cache
+                    {st.label}
                   </button>
-
-                  <button
-                    onClick={handleReindexVector}
-                    disabled={opLoading === 'reindex'}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    {opLoading === 'reindex' ? <Loader2 size={14} className="animate-spin" /> : <Database size={14} />} Re-index Vector DB
-                  </button>
-
-                  <button
-                    onClick={handleResetCircuitBreakers}
-                    disabled={opLoading === 'breakers'}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    {opLoading === 'breakers' ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Reset Circuit Breakers
-                  </button>
-                </div>
+                ))}
               </div>
-
-              {/* Edge Node Monitors & Self Healing */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2">
-                  <SystemHealthMonitor apiFetch={apiFetch} />
-                </div>
-
-                <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <div className="flex items-center gap-2">
-                      <Activity size={16} className="text-emerald-600" />
-                      <span className="text-xs font-black uppercase tracking-wider text-slate-900">System Circuit Breakers</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {[
-                      { label: 'Upstash Redis', key: 'upstash_redis' },
-                      { label: 'Upstash Vector (768d)', key: 'upstash_vector' },
-                      { label: 'Supabase Database', key: 'supabase_db' },
-                      { label: 'Groq AI Pool', key: 'groq_ai' },
-                      { label: 'OpenRouter AI Pool', key: 'openrouter_ai' }
-                    ].map(node => (
-                      <div key={node.key} className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200/70 text-xs">
-                        <span className="font-bold text-slate-700">{node.label}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300">
-                          CONNECTED
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              {aiSubTab === 'costs' && <APICostObservability apiFetch={apiFetch} />}
+              {aiSubTab === 'resolver' && <AIRoutingSettings authToken={authToken} apiFetch={apiFetch} />}
+              {aiSubTab === 'gateway' && <AIGatewaySettings apiFetch={apiFetch} />}
             </div>
           )}
 
-          {/* TAB 2: UPSTASH & DB METRICS */}
-          {activeTab === 'upstash' && (
+          {activeTab === 'system_health' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 w-fit shadow-xs">
+                {[
+                  { id: 'probes', label: 'Live Probes & Flags' },
+                  { id: 'upstash', label: 'Upstash & DB Metrics' },
+                  { id: 'intelligence', label: 'Intelligence Hub' },
+                  { id: 'logs', label: 'System Logs' },
+                ].map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSysSubTab(st.id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                      sysSubTab === st.id ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              {sysSubTab === 'probes' && (
+                <LiveSystemHealthPanel
+                  apiFetch={apiFetch}
+                  onFlushCache={handleFlushCache}
+                  onReindexVector={handleReindexVector}
+                  onResetCircuitBreakers={handleResetCircuitBreakers}
+                  opLoading={opLoading}
+                />
+              )}
+
+          {/* SUB-TAB: UPSTASH & DB METRICS */}
+          {sysSubTab === 'upstash' && (
             <div className="space-y-6">
               
               {/* Twin Diagnostic Cards Grid (Enterprise Suite) */}
@@ -2600,31 +2553,31 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                       <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 text-center">
                         <div className="p-2 bg-indigo-50/60 rounded-xl border border-indigo-100/80">
                           <span className="text-[9px] font-black text-indigo-700 uppercase tracking-tight block truncate">PROFILES</span>
-                          <span className="text-base font-black text-slate-900">{totalUsersCount || metrics?.user_stats?.total_users || 34}</span>
+                          <span className="text-base font-black text-slate-900">{totalUsersCount ?? metrics?.user_stats?.total_users ?? 0}</span>
                         </div>
                         <div className="p-2 bg-blue-50/60 rounded-xl border border-blue-100/80">
                           <span className="text-[9px] font-black text-blue-700 uppercase tracking-tight block truncate">POSTS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.posts || 12}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.posts ?? 0}</span>
                         </div>
                         <div className="p-2 bg-amber-50/60 rounded-xl border border-amber-100/80">
                           <span className="text-[9px] font-black text-amber-700 uppercase tracking-tight block truncate">BROADCASTS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.broadcasts || 3}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.broadcasts ?? 0}</span>
                         </div>
                         <div className="p-2 bg-violet-50/60 rounded-xl border border-violet-100/80">
                           <span className="text-[9px] font-black text-violet-700 uppercase tracking-tight block truncate">FORMS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.forms || 1}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.forms ?? 0}</span>
                         </div>
                         <div className="p-2 bg-emerald-50/60 rounded-xl border border-emerald-100/80">
                           <span className="text-[9px] font-black text-emerald-700 uppercase tracking-tight block truncate">REGISTRATIONS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.registrations || 1}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.registrations ?? 0}</span>
                         </div>
                         <div className="p-2 bg-rose-50/60 rounded-xl border border-rose-100/80">
                           <span className="text-[9px] font-black text-rose-700 uppercase tracking-tight block truncate">ALERTS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.alerts || 63}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.alerts ?? 0}</span>
                         </div>
                         <div className="p-2 bg-slate-100/70 rounded-xl border border-slate-200/80">
                           <span className="text-[9px] font-black text-slate-600 uppercase tracking-tight block truncate">REPORTS</span>
-                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.reports || 0}</span>
+                          <span className="text-base font-black text-slate-900">{metrics?.system_counts?.reports ?? 0}</span>
                         </div>
                       </div>
                     </div>
@@ -2655,13 +2608,23 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                           </div>
                         </div>
                         <p className="text-xs text-slate-500 font-medium mt-2 leading-relaxed font-mono">
-                          Synchronized DB ID: <span className="font-bold text-slate-700">{upstashMgmt?.redis_mgmt?.db_id || '1a482b59-b69a-481d-9894-8ccd302e1a16'}</span>
+                          Synchronized DB ID: <span className="font-bold text-slate-700">{upstashMgmt?.redis_mgmt?.db_id || 'Unavailable'}</span>
                         </p>
                       </div>
                       <div className="flex flex-col items-end gap-2 shrink-0">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Active (Sub-ms Latency)
-                        </span>
+                        {upstashMgmt?.redis_mgmt?.status === 'active' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Connected{upstashMgmt?.redis_mgmt?.region ? ` (${upstashMgmt.redis_mgmt.region})` : ''}
+                          </span>
+                        ) : loadingUpstashMgmt ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-700 border border-amber-200">
+                            Syncing…
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-600 border border-slate-200">
+                            Unavailable
+                          </span>
+                        )}
                         <button
                           onClick={() => { fetchUpstashMgmt(); }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors shadow-2xs cursor-pointer"
@@ -2673,41 +2636,56 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
 
                     {/* Stats Progress Bars Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
-                      {/* Total Commands Executed */}
-                      <div className="p-4 bg-slate-50/90 rounded-2xl border border-slate-200/70">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                          <span className="flex items-center gap-1.5"><Activity size={14} className="text-rose-500" /> Total Commands Executed</span>
-                          <span className="font-black text-rose-600">{upstashMgmt?.redis_mgmt?.keys_count ? upstashMgmt.redis_mgmt.keys_count * 4 + 142 : 556} commands</span>
-                        </div>
-                        <div className="w-full bg-slate-200 rounded-full h-2 mt-3 overflow-hidden">
-                          <div className="bg-rose-500 h-2 rounded-full transition-all duration-500" style={{ width: '8%' }} />
-                        </div>
-                        <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold mt-1.5">
-                          <span>{upstashMgmt?.redis_mgmt?.keys_count ? upstashMgmt.redis_mgmt.keys_count * 4 + 142 : 556} commands</span>
-                          <span>500,000 / mo limit</span>
-                        </div>
-                        <p className="text-[10px] text-slate-500 mt-2 font-medium leading-normal">
-                          Offloads Supabase read queries for top broadcasts, committee rosters, alumni landing, and group lists.
-                        </p>
-                      </div>
+                      {/* Active Redis Keys */}
+                      {(() => {
+                        const rawKeys = upstashMgmt?.redis_mgmt?.total_keys ?? upstashMgmt?.redis_mgmt?.keys_count;
+                        const hasKeys = typeof rawKeys === 'number' && !Number.isNaN(rawKeys);
+                        const keysLabel = hasKeys ? `${rawKeys.toLocaleString()} keys` : 'Unavailable';
+                        const rawBytes = upstashMgmt?.redis_mgmt?.memory_usage_bytes;
+                        const hasBytes = typeof rawBytes === 'number' && !Number.isNaN(rawBytes);
+                        const memPct = hasBytes ? Math.min(100, Math.round((rawBytes / (256 * 1024 * 1024)) * 100)) : 0;
+                        const memText = hasBytes
+                          ? (rawBytes >= 1024 * 1024 ? `${(rawBytes / (1024 * 1024)).toFixed(2)} MB` : rawBytes >= 1024 ? `${(rawBytes / 1024).toFixed(1)} KB` : `${rawBytes} B`)
+                          : 'Unavailable';
+                        return (
+                          <>
+                            <div className="p-4 bg-slate-50/90 rounded-2xl border border-slate-200/70">
+                              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                                <span className="flex items-center gap-1.5"><Activity size={14} className="text-rose-500" /> Active Redis Keys</span>
+                                <span className="font-black text-rose-600">{keysLabel}</span>
+                              </div>
+                              <div className="w-full bg-slate-200 rounded-full h-2 mt-3 overflow-hidden">
+                                <div className="bg-rose-500 h-2 rounded-full transition-all duration-500" style={{ width: hasKeys && rawKeys > 0 ? '100%' : '0%' }} />
+                              </div>
+                              <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold mt-1.5">
+                                <span>{hasKeys ? `${rawKeys.toLocaleString()} cached keys` : '—'}</span>
+                                <span>{upstashMgmt?.redis_mgmt?.tls === false ? 'TLS Off' : (hasKeys ? 'TLS Enabled' : 'Upstash Mgmt API')}</span>
+                              </div>
+                              <p className="text-[10px] text-slate-500 mt-2 font-medium leading-normal">
+                                Offloads Supabase read queries for top broadcasts, committee rosters, alumni landing, and group lists.
+                              </p>
+                            </div>
 
-                      {/* Memory Storage Used */}
-                      <div className="p-4 bg-slate-50/90 rounded-2xl border border-slate-200/70">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                          <span className="flex items-center gap-1.5"><Database size={14} className="text-indigo-500" /> Memory Storage Used</span>
-                          <span className="font-black text-indigo-600">{upstashMgmt?.redis_mgmt?.memory_usage_bytes ? `${(upstashMgmt.redis_mgmt.memory_usage_bytes / 1024).toFixed(1)} KB` : '0 B / 256 MB'}</span>
-                        </div>
-                        <div className="w-full bg-slate-200 rounded-full h-2 mt-3 overflow-hidden">
-                          <div className="bg-indigo-600 h-2 rounded-full transition-all duration-500" style={{ width: '2%' }} />
-                        </div>
-                        <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold mt-1.5">
-                          <span>0 B used</span>
-                          <span>256 MB Limit</span>
-                        </div>
-                        <p className="text-[10px] text-slate-500 mt-2 font-medium leading-normal">
-                          In-memory cache auto-evicts based on explicit TTLs (30m - 24h) and instant event purging.
-                        </p>
-                      </div>
+                            {/* Memory Storage Used */}
+                            <div className="p-4 bg-slate-50/90 rounded-2xl border border-slate-200/70">
+                              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                                <span className="flex items-center gap-1.5"><Database size={14} className="text-indigo-500" /> Memory Storage Used</span>
+                                <span className="font-black text-indigo-600">{hasBytes ? `${memText} / 256 MB` : 'Unavailable'}</span>
+                              </div>
+                              <div className="w-full bg-slate-200 rounded-full h-2 mt-3 overflow-hidden">
+                                <div className="bg-indigo-600 h-2 rounded-full transition-all duration-500" style={{ width: `${memPct}%` }} />
+                              </div>
+                              <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold mt-1.5">
+                                <span>{hasBytes ? `${memText} used (${memPct}%)` : '—'}</span>
+                                <span>256 MB Limit</span>
+                              </div>
+                              <p className="text-[10px] text-slate-500 mt-2 font-medium leading-normal">
+                                In-memory cache auto-evicts based on explicit TTLs (30m - 24h) and instant event purging.
+                              </p>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
 
                     {/* Configured High-Impact Cache Keys */}
@@ -2774,8 +2752,8 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
             </div>
           )}
 
-          {/* TAB: INTELLIGENCE HUB */}
-          {activeTab === 'intelligence' && (
+          {/* SUB-TAB: INTELLIGENCE HUB */}
+          {sysSubTab === 'intelligence' && (
             <div className="space-y-6">
               {/* Pipeline Metrics Overview */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -2785,13 +2763,13 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Autonomous RSS</span>
                   </div>
                   <div className="text-3xl font-black text-slate-900 mt-2">{intelStatus?.news_pipeline?.total_articles || 0} Articles</div>
-                  <p className="text-xs text-slate-500 mt-1 font-medium">9 Active Syndication Sources • {intelStatus?.news_pipeline?.featured_count || 0} Featured</p>
+                  <p className="text-xs text-slate-500 mt-1 font-medium">{intelStatus?.news_pipeline?.sources_active ?? 14} Active Syndication Sources • {intelStatus?.news_pipeline?.featured_count || 0} Featured</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black text-slate-500 uppercase tracking-widest">Opportunity Ingestion</span>
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-50 text-blue-700 border border-blue-200">EURAXESS REST</span>
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-50 text-blue-700 border border-blue-200">Grants.gov / NSF / Live RSS</span>
                   </div>
                   <div className="text-3xl font-black text-indigo-600 mt-2">{intelStatus?.opportunity_pipeline?.active_opportunities || 0} Opportunities</div>
                   <p className="text-xs text-slate-500 mt-1 font-medium">Auto Expiry Monitor Active • {intelStatus?.opportunity_pipeline?.featured_count || 0} Featured</p>
@@ -2817,115 +2795,8 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                 </div>
               </div>
 
-              {/* Content Curation & Featuring Section */}
-              <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-                  <div>
-                    <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                      <Radio size={16} className="text-indigo-600" /> Research Intelligence Content Manager
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Feature high-impact news and scholarship opportunities on the user dashboard</p>
-                  </div>
-
-                  {/* Sub-tabs switch */}
-                  <div className="flex gap-2 p-1 bg-slate-100 rounded-xl">
-                    <button
-                      onClick={() => setIntelTab('news')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${intelTab === 'news' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'}`}
-                    >
-                      News Articles ({intelNews.length})
-                    </button>
-                    <button
-                      onClick={() => setIntelTab('opportunities')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${intelTab === 'opportunities' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'}`}
-                    >
-                      Opportunities ({intelOpps.length})
-                    </button>
-                  </div>
-                </div>
-
-                {loadingIntelStatus ? (
-                  <div className="py-12 flex justify-center"><Loader2 size={24} className="animate-spin text-indigo-600" /></div>
-                ) : intelTab === 'news' ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs text-slate-700">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">Title</th>
-                          <th className="py-3 px-4">Source</th>
-                          <th className="py-3 px-4">Category</th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {intelNews.map(n => (
-                          <tr key={n.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-3 px-4 font-bold text-slate-900 max-w-xs truncate">{n.title}</td>
-                            <td className="py-3 px-4 text-slate-500 font-semibold">{n.source}</td>
-                            <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-600 uppercase">{n.category}</span></td>
-                            <td className="py-3 px-4">
-                              {n.is_featured ? (
-                                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px]">FEATURED</span>
-                              ) : (
-                                <span className="text-slate-500 font-medium">Standard</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                onClick={() => handleToggleFeatureNews(n.id, n.is_featured)}
-                                disabled={togglingFeature === n.id}
-                                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${n.is_featured ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
-                              >
-                                {togglingFeature === n.id ? <Loader2 size={12} className="animate-spin" /> : n.is_featured ? 'Unfeature' : 'Feature'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs text-slate-700">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">Title</th>
-                          <th className="py-3 px-4">Organization</th>
-                          <th className="py-3 px-4">Type</th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {intelOpps.map(o => (
-                          <tr key={o.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-3 px-4 font-bold text-slate-900 max-w-xs truncate">{o.title}</td>
-                            <td className="py-3 px-4 text-slate-500 font-semibold">{o.organization || 'Global'}</td>
-                            <td className="py-3 px-4"><span className="px-2 py-0.5 rounded-md bg-blue-50 text-[10px] font-bold text-blue-700 uppercase">{o.opportunity_type}</span></td>
-                            <td className="py-3 px-4">
-                              {o.is_featured ? (
-                                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px]">FEATURED</span>
-                              ) : (
-                                <span className="text-slate-500 font-medium">Standard</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                onClick={() => handleToggleFeatureOpp(o.id, o.is_featured)}
-                                disabled={togglingFeature === o.id}
-                                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${o.is_featured ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
-                              >
-                                {togglingFeature === o.id ? <Loader2 size={12} className="animate-spin" /> : o.is_featured ? 'Unfeature' : 'Feature'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              {/* Full Admin Content Studio CMS */}
+              <ContentStudioManager apiFetch={apiFetch} />
             </div>
           )}
 
@@ -2934,9 +2805,9 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
             <TierManagementSection apiFetch={apiFetch} />
           )}
 
-          {/* TAB: INSTITUTIONAL LABS */}
-          {activeTab === 'organizations' && (
-            <OrganizationsManagementSection apiFetch={apiFetch} />
+          {/* TAB: RESEARCH LABS & PARTNERS (Stage 5A) */}
+          {activeTab === 'partner_labs' && (
+            <PartnerLabsManager apiFetch={apiFetch} onExportCsv={handleExportCsv} />
           )}
 
           {/* TAB 3: USER DIRECTORY */}
@@ -2954,6 +2825,15 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleExportCsv('users')}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Download size={13} />
+                    <span>Export Users CSV</span>
+                  </button>
+
                   <button
                     onClick={handleSyncAllDbCredits}
                     disabled={syncingAllDbCredits}
@@ -3306,13 +3186,71 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Expiry Date (Optional)</label>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Expiry Date &amp; Time (Optional)</label>
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={newCoupon.expires_at}
                       onChange={e => setNewCoupon({ ...newCoupon, expires_at: e.target.value })}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-mono focus:outline-none"
                     />
+                  </div>
+
+                  {/* Site-Wide Gift Offer Controls */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div className="flex items-center gap-2">
+                        <Gift size={15} className="text-emerald-600 shrink-0" />
+                        <div>
+                          <span className="text-xs font-bold text-slate-900 block">Show as Site-Wide Gift Offer</span>
+                          <span className="text-[11px] text-slate-500">Displays a countdown Gift pill in the workspace header for eligible users</span>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(newCoupon.is_public_promo)}
+                        onChange={e => setNewCoupon({ ...newCoupon, is_public_promo: e.target.checked })}
+                        className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                      />
+                    </label>
+
+                    {newCoupon.is_public_promo && (
+                      <div className="space-y-3 pt-2 border-t border-slate-200/80">
+                        <div>
+                          <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Offer Headline</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Semester Thesis Offer"
+                            value={newCoupon.promo_headline}
+                            onChange={e => setNewCoupon({ ...newCoupon, promo_headline: e.target.value })}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Short Badge Label</label>
+                            <input
+                              type="text"
+                              placeholder={`e.g. ${newCoupon.discount_percent || 20}% Off`}
+                              value={newCoupon.promo_badge_text}
+                              onChange={e => setNewCoupon({ ...newCoupon, promo_badge_text: e.target.value })}
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Target Audience</label>
+                            <select
+                              value={newCoupon.promo_target_audience}
+                              onChange={e => setNewCoupon({ ...newCoupon, promo_target_audience: e.target.value })}
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                            >
+                              <option value="free_only">Free Users Only</option>
+                              <option value="non_pro">Free &amp; Starter</option>
+                              <option value="all">All Users (incl. Pro Renewal)</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -3385,6 +3323,12 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                       const formattedPkgs = pkgs.map(p => p.replace(/_/g, ' ').toUpperCase()).join(', ')
                       const isExpired = c.expires_at && new Date(c.expires_at) < new Date()
                       const isExhausted = (c.current_uses || 0) >= (c.max_uses || 1)
+                      const isLivePublic = Boolean(c.is_public_promo) && c.is_active !== false && !isExpired && !isExhausted
+                      const audLabel = c.promo_target_audience === 'free_only'
+                        ? 'Free Only'
+                        : c.promo_target_audience === 'all'
+                        ? 'All Users'
+                        : 'Free & Starter'
 
                       return (
                         <div key={c.id} className="p-4 bg-slate-50/80 hover:bg-slate-100/80 rounded-2xl border border-slate-200/80 transition-all flex items-center justify-between gap-3 shadow-2xs">
@@ -3396,6 +3340,11 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                               <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-[10px] font-extrabold uppercase">
                                 {c.discount_percent}% OFF
                               </span>
+                              {isLivePublic && (
+                                <span className="px-2 py-0.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                                  <Gift size={10} /> LIVE SITE-WIDE
+                                </span>
+                              )}
                               {isExpired && (
                                 <span className="px-2 py-0.5 bg-rose-50 border border-rose-200 text-rose-600 rounded-lg text-[10px] font-bold uppercase">
                                   Expired
@@ -3407,29 +3356,47 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                                 </span>
                               )}
                             </div>
+                            {c.is_public_promo && (
+                              <div className="text-[11px] font-semibold text-slate-700">
+                                {c.promo_headline || `${c.discount_percent}% Off Offer`} · Audience: {audLabel}
+                              </div>
+                            )}
                             <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
                               <span className="font-semibold text-slate-700">
-                                🎯 {formattedPkgs || 'All Packages'}
+                                {formattedPkgs || 'All Packages'}
                               </span>
-                              <span>•</span>
-                              <span>
-                                👥 {c.current_uses || 0}/{c.max_uses} used
+                              <span>·</span>
+                              <span className="tabular-nums">
+                                {c.current_uses || 0}/{c.max_uses} used
                               </span>
                               {c.expires_at && (
                                 <>
-                                  <span>•</span>
-                                  <span>📅 {new Date(c.expires_at).toLocaleDateString()}</span>
+                                  <span>·</span>
+                                  <span className="tabular-nums">Ends {new Date(c.expires_at).toLocaleString()}</span>
                                 </>
                               )}
                             </div>
                           </div>
-                          <button
-                            onClick={() => handleDeleteCoupon(c.id)}
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer shrink-0"
-                            title="Delete Coupon"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePublicPromo(c)}
+                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                c.is_public_promo
+                                  ? 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              }`}
+                            >
+                              {c.is_public_promo ? 'Turn Off Offer' : 'Make Site-Wide'}
+                            </button>
+                            <button
+                              onClick={() => handleDeleteCoupon(c.id)}
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer shrink-0"
+                              title="Delete Coupon"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
                       )
                     })
@@ -3524,8 +3491,8 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
             </div>
           )}
 
-          {/* TAB 7: SYSTEM LOGS */}
-          {activeTab === 'logs' && (
+          {/* SUB-TAB: SYSTEM LOGS (inside system_health) */}
+          {sysSubTab === 'logs' && (
             <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
@@ -3573,7 +3540,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                 )}
               </div>
 
-              <div className="flex justify-end">
+                <div className="flex justify-end">
                 <button
                   onClick={scrollToTopLogs}
                   className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold border border-slate-200 flex items-center gap-1.5 cursor-pointer"
@@ -3581,6 +3548,8 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                   <ArrowUp size={14} /> Back to Top
                 </button>
               </div>
+            </div>
+          )}
             </div>
           )}
 
@@ -3690,162 +3659,15 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
         </div>
       )}
 
-      {/* ── User Deep Dive Modal ── */}
-      {showUserModal && selectedUser && (
-        <div 
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 overflow-y-auto p-3 sm:p-6 flex min-h-full items-center justify-center animate-in fade-in duration-200"
-          onClick={() => setShowUserModal(false)}
-        >
-          <div 
-            className="bg-white border border-slate-200/90 rounded-3xl p-5 sm:p-8 max-w-lg w-full space-y-5 shadow-2xl relative max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto my-auto overscroll-contain"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <UserCheck size={18} className="text-indigo-600" /> Researcher Deep Dive
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5 font-semibold truncate max-w-xs">{selectedUser.email}</p>
-              </div>
-
-              <button
-                onClick={() => setShowUserModal(false)}
-                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                aria-label="Close modal"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {loadingDeepDive ? (
-              <div className="py-8 flex justify-center"><Loader2 size={24} className="animate-spin text-indigo-600" /></div>
-            ) : (
-              <div className="space-y-5 text-xs text-slate-700">
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="flex justify-between"><span>User ID:</span><strong className="text-indigo-600 font-mono text-[11px]">{selectedUser.id}</strong></div>
-                  <div className="flex justify-between"><span>Full Name:</span><strong className="text-slate-900">{selectedUserDeepDive?.full_name || selectedUser.full_name || 'N/A'}</strong></div>
-                  <div className="flex justify-between"><span>Current Tier:</span><strong className="text-purple-700 uppercase font-black">{selectedUserDeepDive?.current_tier || selectedUser?.current_tier || selectedUser?.user_tier || 'free'}</strong></div>
-                  <div className="flex justify-between"><span>Current Zaps Available:</span><strong className="text-emerald-700 font-black">{selectedUserDeepDive?.compute_credits ?? selectedUser?.compute_credits ?? ((selectedUserDeepDive?.current_tier || selectedUser?.current_tier) === 'pro' ? 3000 : (selectedUserDeepDive?.current_tier || selectedUser?.current_tier) === 'starter' ? 1500 : 500)} Zaps</strong></div>
-                  <div className="flex justify-between"><span>Active Plan Expiry:</span><strong className="text-slate-800 font-mono">{(selectedUserDeepDive?.plan_expiry_date || selectedUserDeepDive?.plan_expires_at || selectedUser?.plan_expiry_date) ? new Date(selectedUserDeepDive?.plan_expiry_date || selectedUserDeepDive?.plan_expires_at || selectedUser?.plan_expiry_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Lifetime Basic Access'}</strong></div>
-                </div>
-
-                {/* 1. Plan Tier & Duration Controls */}
-                <div className="space-y-3 p-4 bg-slate-50/70 border border-slate-200 rounded-2xl">
-                  <label className="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck size={14} className="text-indigo-600" /> Upgrade / Override Subscription Tier
-                  </label>
-
-                  {/* Tier Selector Buttons */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { id: 'free', label: 'FREE (500)' },
-                      { id: 'starter', label: 'STARTER (1.5k)' },
-                      { id: 'pro', label: 'PRO (3k)' },
-                      { id: 'custom', label: 'CUSTOM (Lab)' }
-                    ].map(t => (
-                      <button
-                        key={t.id}
-                        onClick={() => setSelectedTier(t.id)}
-                        className={`py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
-                          selectedTier === t.id 
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' 
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Duration Selector (Only if Tier != 'free') */}
-                  {selectedTier !== 'free' && (
-                    <div className="space-y-2 pt-2 border-t border-slate-200/80">
-                      <label className="text-[10px] font-black uppercase text-slate-500 tracking-wider">Select Duration Period</label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { value: 1, label: '1 Month' },
-                          { value: 3, label: '3 Months' },
-                          { value: 6, label: '6 Months' },
-                          { value: 12, label: '1 Year' },
-                          { value: 'custom', label: 'Custom Date' }
-                        ].map(d => (
-                          <button
-                            key={d.value}
-                            onClick={() => setDurationMonths(d.value)}
-                            className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                              durationMonths === d.value
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {d.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Custom Calendar Date Input */}
-                      {durationMonths === 'custom' && (
-                        <div className="mt-2">
-                          <label className="text-[10px] font-bold text-slate-500 block mb-1">Pick Custom Expiry Date:</label>
-                          <input
-                            type="date"
-                            value={customExpiryDate}
-                            onChange={e => setCustomExpiryDate(e.target.value)}
-                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-indigo-500 font-mono"
-                          />
-                        </div>
-                      )}
-
-                      {/* Live Expiry Preview */}
-                      <div className="p-2 bg-indigo-50 border border-indigo-100 rounded-xl text-[11px] font-bold text-indigo-900 text-center">
-                        {calculatePreviewExpiry()}
-                      </div>
-                    </div>
-                  )}
-
-                  <button
-                    onClick={handleActivatePlan}
-                    disabled={updatingTier}
-                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                  >
-                    {updatingTier ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Update Researcher Subscription
-                  </button>
-                  <Toast msg={tierMessage} />
-                </div>
-
-                {/* Security & Account Control */}
-                <div className="pt-4 border-t border-slate-200 space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-500 tracking-wider">Security & Account Control</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <button
-                      onClick={() => handleUserAction('reset_password')}
-                      disabled={actionLoading === 'reset_password'}
-                      className="py-2.5 bg-white hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold border border-slate-200 transition-colors cursor-pointer flex items-center justify-center gap-1"
-                    >
-                      Reset Password
-                    </button>
-                    <button
-                      onClick={() => handleUserAction((selectedUserDeepDive?.status || selectedUser?.status) === 'suspended' ? 'unsuspend' : 'suspend')}
-                      disabled={actionLoading === 'suspend' || actionLoading === 'unsuspend'}
-                      className="py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-bold border border-amber-200 transition-colors cursor-pointer flex items-center justify-center gap-1"
-                    >
-                      {(selectedUserDeepDive?.status || selectedUser?.status) === 'suspended' ? 'Unsuspend' : 'Suspend'}
-                    </button>
-                    <button
-                      onClick={handleDeleteUserPermanent}
-                      disabled={actionLoading === 'delete'}
-                      className="py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
-                    >
-                      {actionLoading === 'delete' ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Delete User
-                    </button>
-                  </div>
-                  <Toast msg={actionMessage} />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* ── Slide-Over User Inspector Drawer ── */}
+      <UserInspectorDrawer
+        user={selectedUser}
+        isOpen={Boolean(showUserModal && selectedUser)}
+        onClose={() => setShowUserModal(false)}
+        apiFetch={apiFetch}
+        onUserMutated={() => fetchAllUsers()}
+        onDeletePermanent={handleDeleteUserPermanent}
+      />
     </div>
   )
 }

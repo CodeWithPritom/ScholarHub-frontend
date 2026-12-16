@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import {
-  Mail, Sparkles, Copy, Check, ExternalLink, RefreshCw, X,
-  GraduationCap, Send, ShieldCheck, UserCheck, Dna, FileText,
-  Sliders, MessageSquare, AlertCircle, Info, ArrowUpRight
+  Mail, Sparkles, Copy, Check, RefreshCw, X,
+  GraduationCap, Send, Dna, FileText,
+  Sliders, MessageSquare, AlertCircle
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BASE_URL, notifyCreditsUpdated } from '../../utils/api'
@@ -35,22 +35,27 @@ export const ProfessorOutreachModal = ({
 
   // Pre-fill initial defaults when professor changes
   useEffect(() => {
+    let active = true
     if (professor) {
-      setError('')
-      const defaultField = academicField || 'Pharmacy & Pharmacology'
-      const topicsStr = professor.topics ? professor.topics.slice(0, 2).join(', ') : 'targeted therapeutics'
-      
-      setCustomBackground(
-        `Researcher in ${defaultField} with active focus on ${topicsStr}. Seeking to apply domain knowledge and methodological rigor to advance lab objectives.`
-      )
-      setKeySkills(
-        defaultField.toLowerCase().includes('pharm') 
-          ? 'Formulation Design, LC-MS/HPLC, In-Vitro Assays, Pharmacokinetics, Molecular Modeling'
-          : defaultField.toLowerCase().includes('bio') 
-          ? 'CRISPR Gene Editing, Cell Culture, PCR/Sequencing, Flow Cytometry, Assay Development'
-          : 'Data Analysis, Computational Modeling, Experimental Design, Scientific Writing'
-      )
+      Promise.resolve().then(() => {
+        if (!active) return
+        setError('')
+        const defaultField = academicField || 'Academic Research'
+        const topicsStr = professor.topics && professor.topics.length > 0 ? professor.topics.slice(0, 2).join(', ') : defaultField
+
+        setCustomBackground(
+          `Researcher in ${defaultField} with active focus on ${topicsStr}. Seeking to apply domain knowledge and methodological rigor to advance lab objectives.`
+        )
+        setKeySkills(
+          defaultField.toLowerCase().includes('pharm')
+            ? 'Formulation Design, LC-MS/HPLC, In-Vitro Assays, Pharmacokinetics, Molecular Modeling'
+            : defaultField.toLowerCase().includes('bio')
+            ? 'CRISPR Gene Editing, Cell Culture, PCR/Sequencing, Flow Cytometry, Assay Development'
+            : 'Data Analysis, Computational Modeling, Experimental Design, Scientific Writing'
+        )
+      })
     }
+    return () => { active = false }
   }, [professor, academicField])
 
   if (!isOpen || !professor) return null
@@ -129,6 +134,23 @@ export const ProfessorOutreachModal = ({
     }
   }
 
+  const handleApplyFreeTemplate = () => {
+    if (!professor) return
+    const topicHint = (professor.topics && professor.topics[0]) || professor.focus || academicField || 'your research'
+    setSubject(`${purpose} — ${topicHint} (${userName || 'Prospective Researcher'})`)
+    setBody(
+      `Dear ${professor.name},\n\n` +
+      `I hope this message finds you well. I have been following your group's work at ${professor.institution || 'your laboratory'}, especially your research on ${topicHint}.\n\n` +
+      `${customBackground}\n\n` +
+      `My core technical and methodological skills include: ${keySkills}.\n\n` +
+      (attachDnaLink && dnaUrl ? `You can review a summary of my research interests and curated reading list here: ${dnaUrl}\n\n` : '') +
+      `I would welcome the opportunity to discuss whether my background aligns with upcoming openings for ${purpose.toLowerCase()} in your group.\n\n` +
+      `Thank you for your time and consideration.\n\n` +
+      `Sincerely,\n${userName || 'Researcher'}`
+    )
+    toast.success('Grounded outreach template ready to customize & copy!')
+  }
+
   const handleCopySubject = () => {
     if (!subject) return
     navigator.clipboard.writeText(subject)
@@ -177,8 +199,12 @@ export const ProfessorOutreachModal = ({
               <p className="text-[11px] sm:text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
                 <GraduationCap size={13} className="text-slate-400 shrink-0" />
                 <span className="truncate">{professor.institution}</span>
-                <span>•</span>
-                <span className="text-emerald-600 font-bold shrink-0">{professor.matchScore}% Match</span>
+                {professor.country && (
+                  <>
+                    <span>•</span>
+                    <span className="text-slate-600 font-bold shrink-0">{professor.country}</span>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -307,23 +333,34 @@ export const ProfessorOutreachModal = ({
 
           {/* ─── Generate CTA ─── */}
           {!body && (
-            <button
-              onClick={handleGenerate}
-              disabled={generating}
-              className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {generating ? (
-                <>
-                  <RefreshCw size={15} className="animate-spin" />
-                  <span>Synthesizing Academic Synergies & Drafting Email...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles size={15} />
-                  <span>Draft AI Outreach Email (⚡ 10 Zaps)</span>
-                </>
-              )}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                onClick={handleApplyFreeTemplate}
+                type="button"
+                className="flex-1 py-3 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <FileText size={14} className="text-indigo-600" />
+                <span>Use Grounded Template (Free)</span>
+              </button>
+
+              <button
+                onClick={handleGenerate}
+                disabled={generating}
+                className="flex-1 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {generating ? (
+                  <>
+                    <RefreshCw size={15} className="animate-spin" />
+                    <span>Drafting AI Email...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={15} />
+                    <span>Tailor with AI (10 Zaps)</span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
 
           {error && (

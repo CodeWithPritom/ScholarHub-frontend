@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { hasAnalyticsConsent } from './cookieConsent';
 
 export const GA_MEASUREMENT_ID = 'G-N1DMCFW806';
 
@@ -16,7 +17,7 @@ export const sanitizeUrlPath = (rawPath) => {
       const parsed = new URL(rawPath);
       path = parsed.pathname;
     }
-  } catch (e) {
+  } catch {
     // Keep rawPath on parse failure
   }
 
@@ -50,6 +51,7 @@ export const sanitizeUrlPath = (rawPath) => {
  */
 export const trackPageView = (rawPath, pageTitle) => {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent()) return;
 
   const sanitizedPath = sanitizeUrlPath(rawPath);
   const cleanLocation = `${window.location.origin}${sanitizedPath}`;
@@ -74,7 +76,54 @@ const ALLOWED_EVENT_NAMES = new Set([
   'mode_switch',
   'theme_change',
   'tab_switch',
+  'sign_up',
+  'login',
+  'search',
+  'paper_open',
+  'bookmark',
+  'chat_with_paper',
+  'writing_check',
+  'writing_polish',
+  'upgrade_click',
+  'checkout_start',
+  'purchase',
+  'share',
 ]);
+
+const REF_STORAGE_KEY = 'scholarhub_ref_code';
+
+export const captureReferralFromUrl = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get('ref') || '').trim();
+    if (ref && /^[A-Za-z0-9_-]{2,64}$/.test(ref)) {
+      window.sessionStorage.setItem(REF_STORAGE_KEY, ref);
+      return ref;
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsers
+  }
+  return null;
+};
+
+export const getStoredReferral = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(REF_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+};
+
+export const clearStoredReferral = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(REF_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+};
 
 const PII_REGEX = /[@=\\]|(?:token|secret|password|bearer|auth|session|key)/i;
 
@@ -83,6 +132,7 @@ const PII_REGEX = /[@=\\]|(?:token|secret|password|bearer|auth|session|key)/i;
  */
 export const trackEvent = (action, category, label, value) => {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent()) return;
 
   // Validate action name against allowlist
   if (!ALLOWED_EVENT_NAMES.has(action)) {
@@ -120,16 +170,11 @@ export const GoogleAnalyticsTracker = () => {
   const location = useLocation();
 
   useEffect(() => {
-    // Only track if consent was explicitly granted
-    const consent = document.cookie
-      .split('; ')
-      .find((row) => row.startsWith('scholarhub_cookie_consent='));
-    const isGranted = consent && (consent.split('=')[1] === 'granted' || consent.split('=')[1] === 'true');
-
-    if (isGranted) {
+    captureReferralFromUrl();
+    if (hasAnalyticsConsent()) {
       trackPageView(location.pathname, document.title);
     }
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   return null;
 };

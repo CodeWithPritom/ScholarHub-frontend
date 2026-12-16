@@ -1,5 +1,6 @@
 import { initializePaddle } from '@paddle/paddle-js'
 import { BASE_URL } from './api'
+import { supabase } from '../supabaseClient'
 
 // Fallback Sandbox Token generated for ScholarHub AI
 const DEFAULT_CLIENT_TOKEN = 'test_26250c1a468e975974c255699d2'
@@ -74,9 +75,14 @@ export async function openPaddleCheckout({
 
     // Always create a verified, pre-calculated transaction via our backend
     try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const headers = { 'Content-Type': 'application/json' }
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`
+      }
       const res = await fetch(`${BASE_URL}/api/payment/create-transaction`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           plan: tier,
           duration: duration,

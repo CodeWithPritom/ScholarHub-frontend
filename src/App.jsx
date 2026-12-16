@@ -4,62 +4,71 @@
  * This file only manages: Auth state, Presence, and Route definitions.
  */
 
-import React, { useState, useEffect, useCallback, Suspense, lazy, useRef } from 'react'
+import React, { useState, useEffect, useCallback, Suspense, useRef } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from './supabaseClient'
 import { ensureDeviceIsRegistered, handlePasswordResetDeviceOverride } from './utils/deviceSync'
-import { SESSION_EXPIRED_EVENT, DEVICE_ERROR_EVENT, apiFetch } from './utils/api'
+import { SESSION_EXPIRED_EVENT, apiFetch } from './utils/api'
 import { 
-  Dna, AlertTriangle, X, CreditCard, KeyRound, MonitorSmartphone, 
-  ShieldCheck, GraduationCap, Sparkles, AlertCircle, Loader2, ArrowRight, BookOpen, Compass, PlayCircle
+  Dna, X, CreditCard, 
+  GraduationCap, Sparkles, AlertCircle, Loader2, ArrowRight
 } from 'lucide-react'
 import { Toaster } from 'sonner'
 
 // Pages
 import Auth from './Auth'
 import LandingPage from './pages/LandingPage'
-import AgentFeature from './pages/features/AgentFeature'
-import VisionRagFeature from './pages/features/VisionRagFeature'
-import DiscoveryFeature from './pages/features/DiscoveryFeature'
-import HubFeature from './pages/features/HubFeature'
-import AcademyFeature from './pages/features/AcademyFeature'
-import AuditorFeature from './pages/features/AuditorFeature'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import TermsOfService from './pages/TermsOfService'
 import RefundPolicy from './pages/RefundPolicy'
 import { lazyWithRetry } from './utils/lazyWithRetry'
 
+const AgentFeature = lazyWithRetry(() => import('./pages/features/AgentFeature'))
+const VisionRagFeature = lazyWithRetry(() => import('./pages/features/VisionRagFeature'))
+const DiscoveryFeature = lazyWithRetry(() => import('./pages/features/DiscoveryFeature'))
+const HubFeature = lazyWithRetry(() => import('./pages/features/HubFeature'))
+const AcademyFeature = lazyWithRetry(() => import('./pages/features/AcademyFeature'))
+const AuditorFeature = lazyWithRetry(() => import('./pages/features/AuditorFeature'))
 const ResearchPage = lazyWithRetry(() => import('./ResearchPage'))
+const HomeDashboard = lazyWithRetry(() => import('./pages/HomeDashboard'))
 const SuccessStories3D = lazyWithRetry(() => import('./pages/SuccessStories3D'))
 const Auditor = lazyWithRetry(() => import('./pages/Auditor'))
 const HistoryExplorer = lazyWithRetry(() => import('./pages/HistoryExplorer'))
-const SharedAudit = lazyWithRetry(() => import('./pages/SharedAudit'))
 const NewsHub = lazyWithRetry(() => import('./pages/NewsHub'))
 const OpportunityHub = lazyWithRetry(() => import('./pages/OpportunityHub'))
 const AcademyHub = lazyWithRetry(() => import('./pages/AcademyHub'))
 const ResearchDNAPage = lazyWithRetry(() => import('./pages/ResearchDNAPage'))
 const PublicResearchDNAPage = lazyWithRetry(() => import('./pages/PublicResearchDNAPage'))
+const PublicReportPage = lazyWithRetry(() => import('./pages/PublicReportPage'))
+const PublicCollectionPage = lazyWithRetry(() => import('./pages/PublicCollectionPage'))
+const WritingScoreCardPage = lazyWithRetry(() => import('./pages/WritingScoreCardPage'))
+const PublicResearcherProfile = lazyWithRetry(() => import('./pages/PublicResearcherProfile'))
 const Press = lazyWithRetry(() => import('./pages/Press'))
 const PressReleaseDetail = lazyWithRetry(() => import('./pages/PressReleaseDetail'))
 const DataHub = lazyWithRetry(() => import('./pages/DataHub'))
 const TrialsHub = lazyWithRetry(() => import('./pages/TrialsHub'))
-const LabPortal = lazyWithRetry(() => import('./lab/LabPortal'))
-import MyLibrary from './MyLibrary'
-import Settings from './Settings'
-import VerifyEmail from './VerifyEmail'
-import Archive from './pages/Archive'
-import Resources from './pages/Resources'
-import Pricing from './pages/Pricing'
-import Cart from './pages/Cart'
-import AdminPanel from './pages/AdminPanel'
-import Profile from './pages/Profile'
-import About from './pages/About'
+const UnsubscribePage = lazyWithRetry(() => import('./pages/UnsubscribePage'))
+const WritingStudio = lazyWithRetry(() => import('./pages/WritingStudio'))
+const ResearchLab = lazyWithRetry(() => import('./pages/ResearchLab'))
+const FamilySharePage = lazyWithRetry(() => import('./pages/FamilySharePage'))
+const MyLibrary = lazyWithRetry(() => import('./MyLibrary'))
+const Settings = lazyWithRetry(() => import('./Settings'))
+const VerifyEmail = lazyWithRetry(() => import('./VerifyEmail'))
+const Archive = lazyWithRetry(() => import('./pages/Archive'))
+const Resources = lazyWithRetry(() => import('./pages/Resources'))
+const Pricing = lazyWithRetry(() => import('./pages/Pricing'))
+const Cart = lazyWithRetry(() => import('./pages/Cart'))
+const AdminPanel = lazyWithRetry(() => import('./pages/AdminPanel'))
+const Profile = lazyWithRetry(() => import('./pages/Profile'))
+const About = lazyWithRetry(() => import('./pages/About'))
 
 // Components
 import PaperDetail from './components/PaperDetail'
 import AIReport from './components/AIReport'
 import SupportBot from './components/SupportBot'
+import CookieBanner from './components/CookieBanner'
+import FounderWelcomeModal from './components/FounderWelcomeModal'
 import MobileBottomNav from './components/MobileBottomNav'
 import { GoogleAnalyticsTracker } from './utils/analytics'
 
@@ -101,7 +110,7 @@ class AppRootErrorBoundary extends React.Component {
   }
 }
 
-function SessionExpiryRedirector({ sessionExpired, onRedirected }) {
+function SessionExpiryRedirector({ sessionExpired }) {
   const navigate = useNavigate();
   useEffect(() => {
     if (sessionExpired) {
@@ -113,10 +122,11 @@ function SessionExpiryRedirector({ sessionExpired, onRedirected }) {
 
 function AuthRouteHandler({ user }) {
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirect');
+  const rawRedirect = searchParams.get('redirect');
+  const redirectTo = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : null;
 
   if (user) {
-    if (redirectTo && redirectTo.startsWith('/')) {
+    if (redirectTo) {
       return <Navigate to={redirectTo} replace />;
     }
     return <Navigate to="/" replace />;
@@ -189,20 +199,13 @@ const ProfileSetupModal = ({ isOpen, user, onClose }) => {
 
       if (user) {
         try {
-          await supabase.from('profiles').upsert({
-            id: user.id,
-            email: user.email,
+          await supabase.from('profiles').update({
             full_name: trimmedName,
             academic_field: finalField,
-            academic_status: academicStatus,
-            status: 'active',
-            user_tier: 'free',
-            role: 'user',
-            compute_credits: 500,
-            total_credits: 500
-          }, { onConflict: 'id' });
+            academic_status: academicStatus
+          }).eq('id', user.id);
         } catch (dbErr) {
-          console.warn('[ProfileSetupModal] Supabase DB upsert notice:', dbErr);
+          console.warn('[ProfileSetupModal] Supabase DB update notice:', dbErr);
         }
       }
 
@@ -366,89 +369,19 @@ const ProfileSetupModal = ({ isOpen, user, onClose }) => {
 };
 
 const ProtectedRoute = React.memo(({ user, children }) => {
-  if (!user) return <Navigate to="/auth" replace />
-  if (user && !user.email_confirmed_at) return <Navigate to="/verify-email" replace />
-  return <>{children}</>
+  const location = useLocation();
+  if (!user) {
+    const target = `${location.pathname || ''}${location.search || ''}`;
+    const hasFamilyInvite = location.pathname === '/family-share' && Boolean(new URLSearchParams(location.search || '').get('invite'));
+    const modePrefix = hasFamilyInvite ? 'mode=register&' : '';
+    const redirectParam = target && target !== '/' && !target.startsWith('/auth')
+      ? `?${modePrefix}redirect=${encodeURIComponent(target)}`
+      : (hasFamilyInvite ? '?mode=register' : '');
+    return <Navigate to={`/auth${redirectParam}`} replace />;
+  }
+  if (user && !user.email_confirmed_at) return <Navigate to="/verify-email" replace />;
+  return <>{children}</>;
 });
-
-const DeviceSecurityModal = ({ isOpen, message, onClose }) => {
-  if (!isOpen) return null;
-
-  const handleResetPasswordClick = () => {
-    onClose();
-    supabase.auth.signOut().then(() => {
-      window.location.href = '/auth?forgot=true';
-    });
-  };
-
-  return (
-    <AnimatePresence>
-      <div 
-        className="fixed inset-0 z-[999999] overflow-y-auto bg-slate-950/70 backdrop-blur-md p-3 sm:p-6 flex min-h-full items-center justify-center animate-in fade-in duration-200"
-        onClick={onClose}
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="bg-white rounded-3xl shadow-2xl p-6 sm:p-8 max-w-lg w-full relative z-10 border border-slate-200 text-left overflow-y-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] my-auto overscroll-contain"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center shadow-xs">
-              <MonitorSmartphone size={26} />
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all cursor-pointer"
-              aria-label="Close modal"
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
-            Device Not Detected / Security Sync Pending
-          </h3>
-
-          <p className="text-xs sm:text-sm text-slate-600 font-medium mt-2 leading-relaxed">
-            {message || 'The system could not verify your active device security session or a device limit was reached.'}
-          </p>
-
-          <div className="my-5 p-4 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-semibold leading-relaxed space-y-1.5">
-            <div className="font-extrabold flex items-center gap-1.5 text-amber-800">
-              <ShieldCheck size={14} className="text-amber-600" /> Recommended Resolution:
-            </div>
-            <div>
-              Please <strong>Reset Your Password</strong> — resetting your password automatically purges all stale/conflict device locks from the server and cleanly registers your current device session.
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
-            <button
-              onClick={handleResetPasswordClick}
-              className="w-full sm:flex-1 py-3.5 px-5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-amber-600/20 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <KeyRound size={15} />
-              Reset Password Now
-            </button>
-
-            <a
-              href="https://youtu.be/weeXUIA4WsQ"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto py-3.5 px-5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-2 text-center group cursor-pointer shadow-xs"
-              title="Watch video tutorial on resolving device sync"
-            >
-              <PlayCircle size={16} className="text-red-600 group-hover:scale-110 transition-transform" />
-              <span>Watch Video Tutorial</span>
-            </a>
-          </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
-  );
-};
 
 function App() {
   const [user, setUser] = useState(null)
@@ -457,9 +390,6 @@ function App() {
   const [isInitializing, setIsInitializing] = useState(true)
   const [liveUsersCount, setLiveUsersCount] = useState(1)
   const [totalMembersCount, setTotalMembersCount] = useState(0) // Real count via RPC
-  const [deviceLimitWarning, setDeviceLimitWarning] = useState(false)
-  const [deviceErrorModalOpen, setDeviceErrorModalOpen] = useState(false)
-  const [deviceErrorMessage, setDeviceErrorMessage] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
   const [expiryMessage, setExpiryMessage] = useState('')
   const [needsOnboarding, setNeedsOnboarding] = useState(false)
@@ -487,21 +417,12 @@ function App() {
     setTimeout(() => setSessionExpired(false), 8000);
   }, []);
 
-  // ─── Global Device Sync Error Handler ───
-  const handleDeviceError = useCallback((e) => {
-    const detail = e.detail || 'Device not detected or security sync pending.';
-    setDeviceErrorMessage(detail);
-    setDeviceErrorModalOpen(true);
-  }, []);
-
   useEffect(() => {
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpiry);
-    window.addEventListener(DEVICE_ERROR_EVENT, handleDeviceError);
     return () => {
       window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpiry);
-      window.removeEventListener(DEVICE_ERROR_EVENT, handleDeviceError);
     };
-  }, [handleSessionExpiry, handleDeviceError]);
+  }, [handleSessionExpiry]);
 
   // ─── Fetch Total Members ───
   useEffect(() => {
@@ -514,19 +435,13 @@ function App() {
     fetchTotalMembers()
   }, [])
 
-  // ─── Automatic Device Registration Sync ───
+  // ─── Automatic Device Registration Sync (Silently evicts oldest when needed) ───
   useEffect(() => {
-    let isMounted = true;
     if (user?.id) {
-      ensureDeviceIsRegistered(user.id, () => {
-        if (isMounted) setDeviceLimitWarning(true);
-      }).catch((err) => {
+      ensureDeviceIsRegistered(user.id).catch((err) => {
         console.warn('[App] Silent background device sync failed:', err);
       });
     }
-    return () => {
-      isMounted = false;
-    };
   }, [user]);
 
   // ─── Auth State Listener & Profile Fetcher ───
@@ -569,12 +484,22 @@ function App() {
         const validUser = authUserData.user;
         if (isMounted) setUser(validUser);
 
-        // 2. Fetch profile from database
-        const { data, error } = await supabase
+        // 2. Fetch profile from database (with pre-023 column fallback)
+        let { data, error } = await supabase
           .from('profiles')
-          .select('role, full_name, academic_field, status, user_tier')
+          .select('role, full_name, academic_field, status, user_tier, welcome_tutorial_acknowledged')
           .eq('id', validUser.id)
           .maybeSingle();
+
+        if (error && String(error.message || '').includes('welcome_tutorial_acknowledged')) {
+          const fallbackRes = await supabase
+            .from('profiles')
+            .select('role, full_name, academic_field, status, user_tier')
+            .eq('id', validUser.id)
+            .maybeSingle();
+          data = fallbackRes.data;
+          error = fallbackRes.error;
+        }
 
         const { data: subData } = await supabase
           .from('subscriptions')
@@ -647,7 +572,6 @@ function App() {
       if (isRecovery && sess?.user?.id) {
         console.log('[App] Password Recovery detected! Overriding device locks for user:', sess.user.id);
         await handlePasswordResetDeviceOverride(sess.user.id);
-        if (isMounted) setDeviceLimitWarning(false);
       }
     };
 
@@ -691,13 +615,11 @@ function App() {
 
           const isRecovery = window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
           if (isRecovery) {
-            handlePasswordResetDeviceOverride(session.user.id).then(() => {
-              if (isMounted) setDeviceLimitWarning(false);
+            handlePasswordResetDeviceOverride(session.user.id).catch((err) => {
+              console.warn('[App] Password reset device override notice:', err);
             });
           } else {
-            ensureDeviceIsRegistered(session.user.id, () => {
-              if (isMounted) setDeviceLimitWarning(true);
-            }).catch((err) => {
+            ensureDeviceIsRegistered(session.user.id).catch((err) => {
               console.warn('[App] Device sync failed silently:', err);
             });
           }
@@ -730,11 +652,21 @@ function App() {
           const sessionUser = session.user;
           const isFounder = sessionUser.email === 'arupbhowmikpritom@gmail.com';
           try {
-            const { data, error } = await supabase
+            let { data, error } = await supabase
               .from('profiles')
-              .select('role, full_name, academic_field, status, user_tier')
+              .select('role, full_name, academic_field, status, user_tier, welcome_tutorial_acknowledged')
               .eq('id', sessionUser.id)
               .maybeSingle();
+
+            if (error && String(error.message || '').includes('welcome_tutorial_acknowledged')) {
+              const fallbackRes = await supabase
+                .from('profiles')
+                .select('role, full_name, academic_field, status, user_tier')
+                .eq('id', sessionUser.id)
+                .maybeSingle();
+              data = fallbackRes.data;
+              error = fallbackRes.error;
+            }
 
             const { data: subData } = await supabase
               .from('subscriptions')
@@ -837,6 +769,7 @@ function App() {
     sessionStorage.clear();
     localStorage.removeItem('scholarhub_device_id');
     localStorage.removeItem('sb-access-token');
+    localStorage.removeItem('scholarhub_welcome_tutorial_ack');
     window.location.href = '/';
   }
 
@@ -889,6 +822,13 @@ function App() {
       ) : (
         <>
           <SupportBot user={user} />
+          <CookieBanner />
+          <FounderWelcomeModal
+            user={user}
+            profile={profile}
+            needsOnboarding={needsOnboarding}
+            onAcknowledged={() => setProfile(prev => (prev ? { ...prev, welcome_tutorial_acknowledged: true } : prev))}
+          />
           <SessionExpiryRedirector sessionExpired={sessionExpired} onRedirected={() => setSessionExpired(false)} />
 
           {sessionExpired && expiryMessage && (
@@ -913,68 +853,29 @@ function App() {
             </div>
           )}
 
-          {deviceLimitWarning && (
-            <div className="fixed top-4 right-4 z-[9999] max-w-md animate-in slide-in-from-right">
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 shadow-xl shadow-amber-100/50 flex items-start gap-3">
-                <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p className="text-sm font-bold text-amber-800 leading-snug">
-                    Device Limit Reached (2 of 2)
-                  </p>
-                  <p className="text-xs font-medium text-amber-600 mt-1.5 leading-relaxed">
-                    You are already logged in on 2 devices. To access from this new device,
-                    please <strong>reset your password</strong> — this will sign out all
-                    other devices and allow this device to take over.
-                  </p>
-                  <div className="flex items-center gap-2 mt-3">
-                    <a
-                      href="/auth"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setDeviceLimitWarning(false);
-                        supabase.auth.signOut().then(() => {
-                          window.location.href = '/auth?forgot=true';
-                        });
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors"
-                    >
-                      <KeyRound size={13} />
-                      Reset Password
-                    </a>
-                    <a
-                      href="https://youtu.be/weeXUIA4WsQ"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-semibold transition-colors"
-                      title="Watch video tutorial on resolving device sync"
-                    >
-                      <PlayCircle size={13} className="text-red-600" />
-                      Watch Tutorial
-                    </a>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setDeviceLimitWarning(false)}
-                  className="text-amber-400 hover:text-amber-600 transition-colors shrink-0"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <DeviceSecurityModal 
-            isOpen={deviceErrorModalOpen || deviceLimitWarning} 
-            message={deviceErrorMessage} 
-            onClose={() => {
-              setDeviceErrorModalOpen(false);
-              setDeviceLimitWarning(false);
-            }} 
-          />
-
           <AppRootErrorBoundary>
-            <Routes>
-              <Route path="/" element={user && !user.email_confirmed_at ? <Navigate to="/verify-email" replace /> : <LandingPage liveUsersCount={liveUsersCount} totalMembersCount={totalMembersCount} user={user} profile={profile} onLogout={handleLogout} />} />
+            <Suspense
+              fallback={
+                <div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]">
+                  <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                </div>
+              }
+            >
+              <Routes>
+              <Route
+                path="/"
+                element={
+                  user && !user.email_confirmed_at ? (
+                    <Navigate to="/verify-email" replace />
+                  ) : user ? (
+                    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>}>
+                      <HomeDashboard user={user} profile={profile} onLogout={handleLogout} />
+                    </Suspense>
+                  ) : (
+                    <LandingPage liveUsersCount={liveUsersCount} totalMembersCount={totalMembersCount} user={user} profile={profile} onLogout={handleLogout} />
+                  )
+                }
+              />
               <Route path="/features/agent" element={<AgentFeature user={user} profile={profile} onLogout={handleLogout} liveUsersCount={liveUsersCount} />} />
               <Route path="/features/vision-rag" element={<VisionRagFeature user={user} profile={profile} onLogout={handleLogout} liveUsersCount={liveUsersCount} />} />
               <Route path="/features/discovery" element={<DiscoveryFeature user={user} profile={profile} onLogout={handleLogout} liveUsersCount={liveUsersCount} />} />
@@ -986,9 +887,10 @@ function App() {
               <Route path="/verify-email" element={user && !user.email_confirmed_at ? <VerifyEmail user={user} /> : <Navigate to="/" replace />} />
               <Route path="/research" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#f8fafc]"><div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>}><ResearchPage user={user} profile={profile} liveUsersCount={liveUsersCount} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
               <Route path="/auth" element={<AuthRouteHandler user={user} />} />
-              <Route path="/library" element={<ProtectedRoute user={user}><MyLibrary user={user} onLogout={handleLogout} /></ProtectedRoute>} />
+              <Route path="/library" element={<ProtectedRoute user={user}><MyLibrary user={user} profile={profile} onLogout={handleLogout} /></ProtectedRoute>} />
               <Route path="/auditor" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>}><Auditor user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
-              <Route path="/history" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>}><HistoryExplorer user={user} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
+              <Route path="/writing-studio" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#315CFF] border-t-transparent rounded-full animate-spin"></div></div>}><WritingStudio user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
+              <Route path="/history" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>}><HistoryExplorer user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute user={user}><Settings user={user} /></ProtectedRoute>} />
               <Route path="/archive" element={<Archive />} />
               <Route path="/resources" element={<Resources />} />
@@ -998,7 +900,8 @@ function App() {
               <Route path="/datasets" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#315CFF] border-t-transparent rounded-full animate-spin"></div></div>}><DataHub user={user} profile={profile} liveUsersCount={liveUsersCount} onLogout={handleLogout} /></Suspense>} />
               <Route path="/trials" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FDFCFB]"><div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div></div>}><TrialsHub user={user} profile={profile} liveUsersCount={liveUsersCount} onLogout={handleLogout} /></Suspense>} />
               <Route path="/dna" element={<Navigate to="/research-dna" replace />} />
-              <Route path="/lab/*" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#0F172A] border-t-transparent rounded-full animate-spin"></div></div>}><LabPortal user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
+              <Route path="/lab/*" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#315CFF] border-t-transparent rounded-full animate-spin"></div></div>}><ResearchLab user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
+              <Route path="/family-share" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#315CFF] border-t-transparent rounded-full animate-spin"></div></div>}><FamilySharePage user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
               <Route path="/research-dna" element={<ProtectedRoute user={user}><Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-violet-600 border-t-transparent rounded-full animate-spin"></div></div>}><ResearchDNAPage user={user} profile={profile} onLogout={handleLogout} /></Suspense></ProtectedRoute>} />
               <Route path="/dna/:shareToken" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-950 text-white"><div className="w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full animate-spin"></div></div>}><PublicResearchDNAPage /></Suspense>} />
               <Route path="/pricing" element={<Pricing user={user} profile={profile} />} />
@@ -1032,16 +935,20 @@ function App() {
               <Route path="/profile" element={<ProtectedRoute user={user}><Profile user={user} /></ProtectedRoute>} />
               <Route path="/paper/*" element={<PaperDetail user={user} profile={profile} />} />
               <Route path="/ai-report" element={<AIReport />} />
-              <Route path="/privacy" element={<PrivacyPolicy />} />
-              <Route path="/terms" element={<TermsOfService />} />
               <Route path="/refund" element={<RefundPolicy user={user} profile={profile} liveUsersCount={liveUsersCount} onLogout={handleLogout} />} />
               <Route path="/refund-policy" element={<RefundPolicy user={user} profile={profile} liveUsersCount={liveUsersCount} onLogout={handleLogout} />} />
               <Route path="/about" element={<About />} />
+              <Route path="/unsubscribe" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAFAF8]"><div className="w-8 h-8 border-2 border-[#315CFF] border-t-transparent rounded-full animate-spin"></div></div>}><UnsubscribePage /></Suspense>} />
               <Route path="/press" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div></div>}><Press user={user} profile={profile} onLogout={handleLogout} liveUsersCount={liveUsersCount} /></Suspense>} />
               <Route path="/media" element={<Navigate to="/press" replace />} />
               <Route path="/press/:slug" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div></div>}><PressReleaseDetail user={user} profile={profile} onLogout={handleLogout} liveUsersCount={liveUsersCount} /></Suspense>} />
-              <Route path="/shared/:shareToken" element={<Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-950 text-white"><div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div></div>}><SharedAudit user={user} /></Suspense>} />
+              <Route path="/r/:slug" element={<PublicReportPage user={user} />} />
+              <Route path="/collections/:slug" element={<PublicCollectionPage user={user} />} />
+              <Route path="/share-card/:shortId" element={<WritingScoreCardPage />} />
+              <Route path="/researcher/:username" element={<PublicResearcherProfile />} />
+              <Route path="/shared/:shareToken" element={<PublicReportPage user={user} />} />
             </Routes>
+            </Suspense>
           </AppRootErrorBoundary>
           {/* Mobile Native Bottom Navigation Bar */}
           <MobileBottomNav user={user} />

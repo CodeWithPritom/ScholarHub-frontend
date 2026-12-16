@@ -203,3 +203,30 @@ export async function apiFetch(path, options = {}) {
 
   return res.json();
 }
+
+/**
+ * Bounded-timeout fetch wrapper using AbortController so slow/hung backends
+ * never leave UI spinners stuck indefinitely.
+ */
+export async function fetchWithTimeout(resource, options = {}, timeoutMs = 45000) {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(resource, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out. Please try again.', { cause: err });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}

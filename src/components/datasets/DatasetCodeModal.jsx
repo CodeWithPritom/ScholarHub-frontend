@@ -11,6 +11,7 @@ import {
   Terminal, Lock, Zap, ArrowRight
 } from 'lucide-react';
 import { BASE_URL } from '../../utils/api';
+import { supabase } from '../../supabaseClient';
 
 const DatasetCodeModal = ({ isOpen, onClose, dataset, userTier = 'free' }) => {
   const [language, setLanguage] = useState('python');
@@ -42,9 +43,20 @@ const DatasetCodeModal = ({ isOpen, onClose, dataset, userTier = 'free' }) => {
     setCode('');
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        setError('Please sign in with a Starter or Pro plan to generate starter code.');
+        setLoading(false);
+        return;
+      }
+
       const res = await fetch(`${BASE_URL}/api/datasets/starter-code`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
         body: JSON.stringify({
           dataset_title: dataset.title,
           download_url: dataset.download_url || dataset.source_url || '',
@@ -54,6 +66,14 @@ const DatasetCodeModal = ({ isOpen, onClose, dataset, userTier = 'free' }) => {
         }),
       });
 
+      if (res.status === 401) {
+        setError('Please sign in to generate starter code.');
+        return;
+      }
+      if (res.status === 402) {
+        setError('Upgrade to Starter or Pro to generate Python & R starter code.');
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const data = await res.json();

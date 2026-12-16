@@ -1,58 +1,129 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Dna, ArrowRight, Activity, Users, Database, Globe, Megaphone, X, Play, Brain, CheckCircle2, Server, MessageSquare, Smartphone, Monitor, Zap, ChevronLeft, ChevronRight, ChevronDown, Book, Atom, Sparkles, Shield, Timer, GraduationCap, AlertTriangle, Eye, BookOpen, Layers, Cpu } from 'lucide-react'
+import {
+  Search, ArrowRight, CheckCircle2, X, ShieldCheck,
+  PenTool, GraduationCap, Sparkles, Megaphone,
+  ChevronDown, ExternalLink, Bookmark, Quote, Users, Clock
+} from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import logo from '../assets/images/logo.png'
-import Footer from '../Footer'
+import { BASE_URL } from '../utils/api'
 import Navbar from '../components/Navbar'
-import Testimonials from '../components/Testimonials'
-import CookieBanner from '../components/CookieBanner'
+import Footer from '../Footer'
 import SEOHead from '../components/SEOHead'
 
-const LandingPage = ({ user, profile, liveUsersCount, totalMembersCount, onLogout }) => {
+const SAMPLE_SEARCHES = [
+  'Transformer quantization',
+  'CRISPR gene therapy',
+  'Carbon pricing policy',
+]
+
+const DISCIPLINES = [
+  { name: 'Computer Science & AI', focus: 'arXiv, OpenAlex & model benchmarks' },
+  { name: 'Medicine & Biotech', focus: 'PubMed, Europe PMC & Q1–Q4 journals' },
+  { name: 'Engineering', focus: 'Materials, systems & IEEE/Crossref' },
+  { name: 'Business & Economics', focus: 'Empirical policy, markets & finance' },
+  { name: 'Law & Policy', focus: 'Governance, regulation & comparative studies' },
+  { name: 'Humanities & Social Sciences', focus: 'Qualitative reviews & interdisciplinary work' },
+]
+
+const WORKFLOW_TABS = [
+  {
+    id: 'search',
+    label: 'Find Verified Papers',
+    icon: Search,
+    headline: 'Search 9+ academic databases with Q1–Q4 journal rankings',
+    description:
+      'Every duplicate across OpenAlex, PubMed, arXiv, Crossref, and Europe PMC is merged into one record with direct PDF, Full Text, and dataset links.',
+  },
+  {
+    id: 'agent',
+    label: 'Research Agent & PDF Chat',
+    icon: Sparkles,
+    headline: 'Move from rough idea to a cited evidence comparison table',
+    description:
+      'Use free topic coaching to refine your research angle, shortlist real papers before spending credits, upload PDFs up to 25 MB, and export to Word or BibTeX.',
+  },
+  {
+    id: 'writing',
+    label: 'Writing Studio',
+    icon: PenTool,
+    headline: 'Check AI patterns and polish prose without breaking citations',
+    description:
+      'Inspect sentence-by-sentence writing rhythm and match claims against open scholarly sources while preserving every in-text citation and statistic.',
+  },
+  {
+    id: 'explore',
+    label: 'Scholarships, Datasets & Advisors',
+    icon: GraduationCap,
+    headline: 'Track verified funding deadlines, open datasets, and active advisors',
+    description:
+      'Follow real calls from Grants.gov, NSF, Scholars4Dev, and Opportunities Corners, explore 6 open dataset repositories, and find publishing faculty on OpenAlex.',
+  },
+]
+
+const FAQ_ITEMS = [
+  {
+    q: 'How is ScholarHub AI different from general AI chatbots?',
+    a: 'General chatbots generate plausible-sounding citations from memory. ScholarHub AI searches live academic indexes (OpenAlex, PubMed, arXiv, Crossref, Europe PMC, and DOAJ), lets you inspect a free paper shortlist before synthesis, and ties every claim in your review to a real DOI or PDF passage.',
+  },
+  {
+    q: 'How are Q1–Q4 journal rankings calculated?',
+    a: 'We cross-reference over 31,000 peer-reviewed journals by ISSN and normalized venue name after merging records across databases, so Q1–Q4 quartile tags and citation counts appear directly on your search cards.',
+  },
+  {
+    q: 'Are uploaded PDFs and draft manuscripts kept private?',
+    a: 'Yes. Your uploaded PDFs, saved papers, Research Agent sessions, and Writing Studio drafts remain private to your account. When you choose to share a report or profile link, public pages hide your email and default author attribution to Anonymous Researcher unless you explicitly enable your display name.',
+  },
+  {
+    q: 'What does the Free plan include without a credit card?',
+    a: 'You get unlimited free paper searching (up to 20 ranked papers per query), weekly free AI credits for Research Agent reviews, PDF uploads up to 25 MB (3/day), 600-word Writing Studio checks, and full access to Scholarships, Public Datasets, Research News, and Research Guides.',
+  },
+  {
+    q: 'Where do Scholarships & Grants come from?',
+    a: 'Funding entries pull from live public feeds including Grants.gov, the National Science Foundation (NSF), Scholars4Dev, and Opportunities Corners, showing real application URLs and real deadlines (or "Rolling / Check Portal" when a funder sets no fixed closing date).',
+  },
+  {
+    q: 'Does Writing Studio preserve citations when polishing academic text?',
+    a: 'Yes. The Academic Polisher locks in-text citations (such as "(Vaswani et al., 2017)" or "[12]") and numerical results before refining robotic phrasing or sentence flow.',
+  },
+]
+
+const DEFAULT_TIERS = {
+  free: {
+    title: 'Free',
+    monthly_price_bdt: 0,
+    monthly_credits: 500,
+    daily_pdf_upload_limit: 3,
+    description: 'Essential toolkit for students and early literature exploration.',
+  },
+  starter: {
+    title: 'Starter',
+    monthly_price_bdt: 199,
+    monthly_credits: 1500,
+    daily_pdf_upload_limit: 9,
+    description: 'Expanded search and Writing Studio for active thesis writers.',
+  },
+  pro: {
+    title: 'Pro',
+    monthly_price_bdt: 499,
+    monthly_credits: 3000,
+    daily_pdf_upload_limit: 15,
+    description: 'Deep multi-paper synthesis, Faculty Outreach, and Lab collaboration.',
+  },
+}
+
+const LandingPage = ({ user, profile, onLogout }) => {
   const navigate = useNavigate()
-
-  const handleLaunch = () => {
-    if (!user) {
-      navigate('/auth')
-    } else if (profile) {
-      navigate('/research')
-    }
-  }
-
-  const [announcement, setAnnouncement] = useState(null);
-  const [showPopup, setShowPopup] = useState(false);
-  const [openFaq, setOpenFaq] = useState(null);
-
-  const FAQ_ITEMS = [
-    { 
-      q: 'How is ScholarHub AI different from generic AI search engines?', 
-      a: 'Unlike generic models that guess answers from training weights, ScholarHub AI dispatchers query actual databases (NCBI, arXiv, OpenAlex) in real-time. Our ROS-10 pipeline reads the text segments of source PDFs and links every sentence of the synthesized response to verified DOI sources and page numbers.' 
-    },
-    { 
-      q: 'Are my uploaded PDF papers and search history private?', 
-      a: 'Absolutely. All uploaded documents are parsed and stored in private, isolated vector storage blocks encrypted at rest. Your uploads, search keywords, and chat histories are never shared publicly or used to train open LLM models.' 
-    },
-    { 
-      q: 'How does ScholarHub AI prevent hallucinations in research summaries?', 
-      a: 'Our Autonomous Agent uses active evidence-first verification checks. It extracts direct text snippets from papers and verifies each factual claim against the retrieved passage before outputting the report, delivering strict citation grounding and transparent quote attribution.' 
-    },
-    { 
-      q: 'How does the Opportunities Matcher find funding and jobs?', 
-      a: 'Our crawler scripts scrape international university boards, Erasmus directories, DAAD databases, and EURAXESS portals daily. It matches deadline dates, research focus keys, and degree criteria against your profile to score compatibility.' 
-    },
-    { 
-      q: 'Can I share my research audit reports publicly?', 
-      a: 'Yes. The Research Auditor verifies calculations and claims inside PDFs. You can generate a public, read-only link for completed audits to share with publishers, university advisors, or peer review panels.' 
-    },
-    { 
-      q: 'What is the active device limit and how do I manage it?', 
-      a: 'To prevent security breaches, each user account is limited to a maximum of 2 active device sessions. You can review active sessions and revoke device access anytime inside your Account Settings panel.' 
-    }
-  ];
+  const [heroQuery, setHeroQuery] = useState('')
+  const [activeTab, setActiveTab] = useState('search')
+  const [openFaq, setOpenFaq] = useState(0)
+  const [announcement, setAnnouncement] = useState(null)
+  const [showPopup, setShowPopup] = useState(false)
+  const [tierMap, setTierMap] = useState({})
 
   useEffect(() => {
+    let active = true
+
     const fetchAnnouncement = async () => {
       try {
         const { data, error } = await supabase
@@ -60,956 +131,867 @@ const LandingPage = ({ user, profile, liveUsersCount, totalMembersCount, onLogou
           .select('*')
           .eq('active', true)
           .order('created_at', { ascending: false })
-          .limit(1);
-        
-        if (!error && data && data.length > 0) {
-          const ann = data[0];
-          const dismissedId = sessionStorage.getItem('dismissed_announcement');
-          if (dismissedId !== ann.id.toString()) {
-            setAnnouncement(ann);
-            const hasSeenPopup = sessionStorage.getItem(`has_seen_popup_${ann.id}`);
+          .limit(1)
+
+        if (active && !error && data && data.length > 0) {
+          const ann = data[0]
+          const dismissedId = sessionStorage.getItem('dismissed_announcement')
+          if (dismissedId !== String(ann.id)) {
+            setAnnouncement(ann)
+            const hasSeenPopup = sessionStorage.getItem(`has_seen_popup_${ann.id}`)
             if (!hasSeenPopup) {
-              setShowPopup(true);
+              setShowPopup(true)
             }
           }
         }
-      } catch (err) {
-        console.error('Error fetching announcements:', err);
+      } catch {
+        // Non-blocking announcement fetch
       }
-    };
-    fetchAnnouncement();
-  }, []);
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: { 
-      opacity: 1,
-      transition: { staggerChildren: 0.08, delayChildren: 0.1 }
     }
-  }
 
-  const itemVariants = {
-    hidden: { opacity: 0 },
-    visible: { 
-      opacity: 1, 
-      transition: { duration: 0.4, ease: "easeOut" } 
+    const fetchPublicTiers = async () => {
+      try {
+        const res = await fetch(`${BASE_URL}/api/tiers/public-config`)
+        if (!res.ok) return
+        const data = await res.json()
+        if (active && Array.isArray(data?.tiers)) {
+          const map = {}
+          data.tiers.forEach((t) => {
+            if (t?.tier_id) map[String(t.tier_id).toLowerCase()] = t
+          })
+          setTierMap(map)
+        }
+      } catch {
+        // Fallback to DEFAULT_TIERS gracefully
+      }
     }
+
+    fetchAnnouncement()
+    fetchPublicTiers()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const freeTier = tierMap.free || DEFAULT_TIERS.free
+  const starterTier = tierMap.starter || DEFAULT_TIERS.starter
+  const proTier = tierMap.pro || DEFAULT_TIERS.pro
+
+  const schemaJson = useMemo(
+    () => ({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Organization',
+          name: 'ScholarHub AI',
+          url: 'https://scholarhub-ai.com',
+          logo: 'https://scholarhub-ai.com/logo.png',
+          email: 'admin@scholarhub-ai.com',
+          description:
+            'Academic research discovery, citation-grounded literature review, manuscript checking, and scholarship tracking platform.',
+        },
+        {
+          '@type': 'SoftwareApplication',
+          name: 'ScholarHub AI',
+          applicationCategory: 'EducationalApplication',
+          operatingSystem: 'Web',
+          url: 'https://scholarhub-ai.com',
+          description:
+            'Search peer-reviewed papers with Q1–Q4 rankings, build cited literature reviews, polish academic writing safely, and track live funding.',
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        },
+      ],
+    }),
+    []
+  )
+
+  const handleHeroSearch = (e) => {
+    e.preventDefault()
+    const trimmed = heroQuery.trim()
+    navigate(trimmed ? `/research?q=${encodeURIComponent(trimmed)}` : '/research')
   }
 
   const renderTextWithLinks = (text, type) => {
-    if (!text) return null;
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const parts = text.split(urlRegex);
-    
-    let linkClass = 'underline hover:opacity-85 transition-opacity font-bold break-all ';
-    if (type === 'warning') linkClass += 'text-amber-700';
-    else if (type === 'success') linkClass += 'text-green-700';
-    else linkClass += 'text-[#315CFF]';
+    if (!text) return null
+    const urlRegex = /(https?:\/\/[^\s]+)/g
+    const parts = text.split(urlRegex)
+    const linkClass =
+      type === 'warning'
+        ? 'underline font-semibold text-amber-800 break-all'
+        : type === 'success'
+        ? 'underline font-semibold text-emerald-800 break-all'
+        : 'underline font-semibold text-[#315CFF] break-all'
 
     return parts.map((part, i) => {
       if (part.match(urlRegex)) {
-        return <a key={i} href={part} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={(e) => e.stopPropagation()}>{part}</a>;
+        return (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {part}
+          </a>
+        )
       }
-      
-      // Parse markdown double asterisks to bold tag
       if (part && part.includes('**')) {
-        const boldParts = part.split(/\*\*([^*]+)\*\*/g);
-        return boldParts.map((subPart, j) => {
-          if (j % 2 === 1) {
-            return <strong key={j} className="font-bold text-[#171717]">{subPart}</strong>;
-          }
-          return subPart;
-        });
+        const boldParts = part.split(/\*\*([^*]+)\*\*/g)
+        return boldParts.map((sub, j) =>
+          j % 2 === 1 ? (
+            <strong key={`${i}-${j}`} className="font-semibold text-[#0F172A]">
+              {sub}
+            </strong>
+          ) : (
+            sub
+          )
+        )
       }
-      
-      return part;
-    });
-  };
+      return part
+    })
+  }
+
+  const activeTabMeta = WORKFLOW_TABS.find((t) => t.id === activeTab) || WORKFLOW_TABS[0]
 
   return (
-    <div className="min-h-screen bg-[#FAFAF8] text-[#171717] font-sans selection:bg-blue-500/30 overflow-hidden relative">
+    <div className="min-h-screen bg-[#FAFAF8] text-[#0F172A] font-sans selection:bg-blue-500/20">
       <SEOHead
-        title="ScholarHub AI | The Global Academic Research Hub & AI Discovery Engine"
-        description="ScholarHub AI is the unified research discovery hub for global scholars. Real-time search across 250M+ scientific papers, AI literature synthesis, and thesis protocols."
+        title="ScholarHub AI | Verified Paper Search, Literature Reviews & Writing Studio"
+        description="Search verified peer-reviewed papers with Q1–Q4 journal rankings, run citation-backed literature reviews, polish drafts without breaking references, and track live funding."
         canonicalPath="/"
-      />
-      
-      {/* Background Gradients */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-[500px]  rounded-full pointer-events-none" />
-      <div className="absolute -top-[200px] -right-[200px] w-[600px] h-[600px]  rounded-full pointer-events-none" />
-      
-      {/* Global Responsive Navbar */}
-      <Navbar 
-        user={user} 
-        profile={profile} 
-        liveUsersCount={liveUsersCount} 
-        onLogout={onLogout} 
-        transparent={true} 
+        schemaJson={schemaJson}
       />
 
-      {/* Global Announcement Banner */}
-      <AnimatePresence>
-        {announcement && !showPopup && (
-          <motion.div 
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            onClick={() => setShowPopup(true)}
-            className={`cursor-pointer absolute top-24 left-0 w-full z-40 py-3 px-6 flex items-center justify-between gap-3 text-sm font-bold shadow-md border-b backdrop-blur-md overflow-hidden transition-colors hover:opacity-50 ${
-              announcement.type === 'warning' ? 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200' :
-              announcement.type === 'success' ? 'bg-green-100 text-green-800 border-green-300 hover:bg-green-200' :
-              'bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-200'
-            }`}
-          >
-            <div className="flex items-center gap-3 flex-1 min-w-0 justify-center">
-              <Megaphone size={16} className="animate-bounce shrink-0" />
-              <span className="truncate">{announcement.title ? <><strong className="mr-2">{announcement.title} -</strong>{renderTextWithLinks(announcement.message, announcement.type)}</> : renderTextWithLinks(announcement.message, announcement.type)}</span>
-            </div>
-            <button 
-              onClick={(e) => {
-                e.stopPropagation();
-                sessionStorage.setItem('dismissed_announcement', announcement.id.toString())
-                setAnnouncement(null)
-              }} 
-              className="shrink-0 p-1 rounded-full hover:bg-white/10 transition-colors"
-              title="Dismiss permanently"
-            >
-              <X size={16} />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Navbar user={user} profile={profile} onLogout={onLogout} transparent={true} />
 
-      {/* Pop-up Announcement Modal */}
-      <AnimatePresence>
-        {announcement && showPopup && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-sds-bg/60 backdrop-blur-sm"
-              onClick={() => {
-                setShowPopup(false);
-                sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true');
-              }}
-            />
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className={`relative rounded-[12px] w-full max-w-lg p-8 shadow-sm overflow-hidden ${
-                announcement.type === 'warning' ? 'bg-amber-50 border border-amber-200' :
-                announcement.type === 'success' ? 'bg-green-50 border border-green-200' :
-                'bg-blue-50 border border-blue-200'
-              }`}
-            >
-              <button 
-                onClick={() => {
-                  setShowPopup(false);
-                  sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true');
-                }}
-                className={`absolute top-6 right-6 p-2 rounded-full transition-colors ${
-                  announcement.type === 'warning' ? 'text-amber-500 hover:bg-amber-100' :
-                  announcement.type === 'success' ? 'text-green-500 hover:bg-green-100' :
-                  'text-blue-500 hover:bg-blue-100'
-                }`}
-              >
-                <X size={20} />
-              </button>
-              
-              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-6 ${
-                announcement.type === 'warning' ? 'bg-amber-100 text-amber-600' :
-                announcement.type === 'success' ? 'bg-green-100 text-green-600' :
-                'bg-blue-100 text-blue-600'
-              }`}>
-                <Megaphone size={40} />
-              </div>
-              
-              <h3 className={`text-2xl font-black mb-4 ${
-                announcement.type === 'warning' ? 'text-amber-900' :
-                announcement.type === 'success' ? 'text-green-900' :
-                'text-blue-900'
-              }`}>{announcement.title || 'Announcement'}</h3>
-              
-              <div className={`text-sm font-medium mb-8 leading-relaxed whitespace-pre-wrap max-h-[50vh] overflow-y-auto pr-2 custom-scrollbar ${
-                announcement.type === 'warning' ? 'text-amber-800' :
-                announcement.type === 'success' ? 'text-green-800' :
-                'text-blue-800'
-              }`}>
-                {renderTextWithLinks(announcement.message, announcement.type)}
-              </div>
-
-              <button
-                onClick={() => {
-                  setShowPopup(false);
-                  sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true');
-                }}
-                className={`w-full py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all shadow-sm ${
-                  announcement.type === 'warning' ? 'bg-amber-500 hover:bg-amber-600 text-sds-text shadow-amber-200' :
-                  announcement.type === 'success' ? 'bg-green-600 hover:bg-green-700 text-sds-text shadow-green-200' :
-                  'bg-blue-600 hover:bg-blue-700 text-sds-text shadow-blue-200'
-                }`}
-              >
-                Got it
-              </button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Hero Section */}
-      <main className={`relative z-10 ${announcement ? 'pt-56' : 'pt-48'} pb-32 px-6 flex flex-col items-center justify-center min-h-[85vh] max-w-[1400px] mx-auto`}>
-        <motion.div 
-          variants={containerVariants} 
-          initial="hidden" 
-          animate="visible"
-          className="w-full max-w-7xl mx-auto px-6 text-center"
+      {/* Subtle Announcement Bar */}
+      {announcement && !showPopup && (
+        <div
+          onClick={() => setShowPopup(true)}
+          className={`fixed top-16 left-0 right-0 z-[80] py-2.5 px-4 flex items-center justify-between gap-3 text-xs sm:text-sm font-medium border-b cursor-pointer transition-colors ${
+            announcement.type === 'warning'
+              ? 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100/80'
+              : announcement.type === 'success'
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100/80'
+              : 'bg-blue-50 text-slate-800 border-blue-200 hover:bg-blue-100/70'
+          }`}
         >
-          <motion.div variants={itemVariants} className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-black uppercase tracking-widest backdrop-blur-md">
-              <Globe size={14} /> Phase 5 Deployment Active
-            </div>
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-black uppercase tracking-widest backdrop-blur-md">
-              <Zap size={14} /> From the creator of Catalyst Smart Classroom
-            </div>
-          </motion.div>
-          
-          <motion.h1 variants={itemVariants} className="text-5xl md:text-7xl font-bold tracking-tight text-[#171717] mb-6 leading-[1.1] font-sds-content">
-            AI for Scientific Research
-          </motion.h1>
-          
-          <motion.p variants={itemVariants} className="text-xl md:text-2xl text-slate-800 font-bold mb-12 max-w-3xl mx-auto leading-relaxed">
-            ScholarHub AI unifies NCBI, arXiv, and OpenAlex. Synthesize hundreds of peer-reviewed papers in seconds with Meta Llama 3.1 &amp; Groq LPU.
-          </motion.p>
-          
-          <motion.div variants={itemVariants} className="flex flex-col items-center justify-center gap-4 mx-auto w-full">
-            <button 
-              onClick={handleLaunch}
-              disabled={false}
-              className={`group px-8 py-5 w-full sm:w-auto bg-[#315CFF] text-white hover:bg-[#2547d0] hover:bg-blue-50 rounded-2xl text-base font-black uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-4 shadow-sm hover:shadow-sm hover:scale-105`}
+          <div className="max-w-7xl mx-auto flex items-center gap-2.5 flex-1 min-w-0 justify-center">
+            <Megaphone size={15} className="shrink-0" />
+            <span className="truncate">
+              {announcement.title ? <strong className="mr-1.5 font-semibold">{announcement.title}:</strong> : null}
+              {renderTextWithLinks(announcement.message, announcement.type)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              sessionStorage.setItem('dismissed_announcement', String(announcement.id))
+              setAnnouncement(null)
+            }}
+            aria-label="Dismiss announcement"
+            className="p-1 rounded-md hover:bg-black/5 transition-colors cursor-pointer shrink-0"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Announcement Modal */}
+      {announcement && showPopup && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          onClick={() => {
+            setShowPopup(false)
+            sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true')
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 sm:p-8 shadow-xl"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowPopup(false)
+                sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true')
+              }}
+              aria-label="Close notice"
+              className="absolute top-5 right-5 p-2 rounded-lg text-slate-500 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
             >
-              {user ? "Go to Workspace" : "🚀 Start Researching for Free"}
-              <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
+              <X size={18} />
             </button>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mt-2 w-full sm:w-auto">
-              <a 
-                href="https://github.com/CodeWithPritom/ScholarHub-frontend/releases/download/v1.0.0/ScholarHub.AI.Setup.1.0.0.exe"
-                className="group px-7 py-5 w-full sm:w-auto bg-[#F3F3EF] text-sds-text hover:bg-slate-700 border border-[#E5E5DF] rounded-2xl text-sm font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-3 shadow-lg shadow-black/20 hover:scale-105"
+            <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-100 text-[#315CFF] flex items-center justify-center mb-4">
+              <Megaphone size={20} />
+            </div>
+            <h3 className="text-xl font-semibold text-[#0F172A] mb-3">
+              {announcement.title || 'Platform Notice'}
+            </h3>
+            <div className="text-sm text-slate-600 leading-relaxed whitespace-pre-wrap max-h-[50vh] overflow-y-auto mb-6">
+              {renderTextWithLinks(announcement.message, announcement.type)}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPopup(false)
+                sessionStorage.setItem(`has_seen_popup_${announcement.id}`, 'true')
+              }}
+              className="w-full py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 1. Hero Section with Live Working Quick-Search Bar */}
+      <section className={`${announcement && !showPopup ? 'pt-36 sm:pt-44' : 'pt-28 sm:pt-36'} pb-16 px-4 sm:px-6 lg:px-8`}>
+        <div className="max-w-5xl mx-auto text-center">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#E5E5DF] text-xs font-medium text-slate-700 mb-6">
+            <ShieldCheck size={14} className="text-emerald-600" />
+            <span>Peer-reviewed discovery, cited literature reviews, and safe manuscript polishing</span>
+          </div>
+
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-[#0F172A] leading-[1.12] max-w-4xl mx-auto">
+            Academic research, grounded in real papers
+          </h1>
+
+          <p className="mt-5 text-base sm:text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
+            Search verified peer-reviewed papers with Q1–Q4 rankings, run literature reviews with real citations, polish drafts without breaking references, and track live funding — all in one place.
+          </p>
+
+          {/* Working Hero Search Bar */}
+          <form
+            onSubmit={handleHeroSearch}
+            className="mt-8 max-w-2xl mx-auto bg-white border border-slate-300/90 rounded-xl p-1.5 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-2 focus-within:border-[#315CFF] transition-colors"
+          >
+            <div className="flex items-center gap-2.5 px-3 flex-1 min-w-0">
+              <Search size={18} className="text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={heroQuery}
+                onChange={(e) => setHeroQuery(e.target.value)}
+                placeholder="Search papers, topics, methods, or DOIs..."
+                aria-label="Search academic papers"
+                className="w-full py-2 text-sm text-[#0F172A] placeholder:text-slate-400 bg-transparent focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-5 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-colors inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <span>Search Papers</span>
+              <ArrowRight size={15} />
+            </button>
+          </form>
+
+          {/* 3 Clickable Cross-Discipline Samples */}
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500">
+            <span>Try a sample topic:</span>
+            {SAMPLE_SEARCHES.map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => navigate(`/research?q=${encodeURIComponent(topic)}`)}
+                className="px-3 py-1 rounded-full bg-white hover:bg-slate-100 border border-[#E5E5DF] text-slate-700 font-medium transition-colors cursor-pointer"
               >
-                <Monitor size={16} className="text-blue-400 group-hover:-translate-y-1 transition-transform" />
-                Download for Windows
-              </a>
-              <a 
-                href="https://github.com/CodeWithPritom/ScholarHub-frontend/releases/download/v1.0.0/ScholarHub.AI.apk"
-                className="group px-7 py-5 w-full sm:w-auto bg-[#F3F3EF] text-sds-text hover:bg-slate-700 border border-[#E5E5DF] rounded-2xl text-sm font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-3 shadow-lg shadow-black/20 hover:scale-105"
-              >
-                <Smartphone size={16} className="text-blue-400 group-hover:-translate-y-1 transition-transform" />
-                Download for Android
-              </a>
-            </div>
-          </motion.div>
+                {topic}
+              </button>
+            ))}
+          </div>
 
-          {/* USP Trust Badges */}
-          <motion.div variants={itemVariants} className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 flex-wrap">
-            <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md">
-              <Shield size={14} /> Verified Sources Only — No AI-generated fake citations
-            </div>
-            <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-bold tracking-wide backdrop-blur-md">
-              <Timer size={14} /> 800+ Tokens/Sec — Fastest synthesis on the market
-            </div>
-            <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-bold tracking-wide backdrop-blur-md">
-              <GraduationCap size={14} /> Mentorship Hub — Connect directly with global professors
-            </div>
-          </motion.div>
-          
-          {/* Demo Video */}
-          <motion.div variants={itemVariants} className="mt-24 w-full max-w-7xl mx-auto px-6">
-            <div className="relative w-full max-w-4xl mx-auto aspect-video rounded-[12px] overflow-hidden border border-[#E5E5DF]/60 shadow-sm shadow-blue-500/10">
-              <iframe 
-                src="https://www.youtube.com/embed/QW8tsbBkg4w?autoplay=0&controls=1&rel=0" 
-                title="ScholarHub AI Demo" 
-                className="absolute inset-0 w-full h-full object-cover bg-sds-bg"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                allowFullScreen
-              ></iframe>
-            </div>
-          </motion.div>
-        </motion.div>
-      </main>
+          {/* Primary & Secondary CTAs */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(user ? '/research' : '/auth?mode=register')}
+              className="w-full sm:w-auto px-6 py-3 bg-[#315CFF] hover:bg-[#2547d0] text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>{user ? 'Open Workspace' : 'Create Free Account'}</span>
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/pricing')}
+              className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-slate-100 text-[#0F172A] border border-slate-300 text-sm font-medium rounded-lg transition-colors cursor-pointer"
+            >
+              See Pricing
+            </button>
+          </div>
+        </div>
 
-      {/* Live Intelligence Stats */}
-      <section className="relative z-10 border-t border-[#E5E5DF] bg-sds-bg/50 backdrop-blur-xl py-12">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <div className="grid md:grid-cols-3 gap-6">
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="bg-white border border-[#E5E5DF] rounded-[12px] p-8 flex items-center gap-6">
-              <div className="w-14 h-14 bg-emerald-500/10 text-emerald-400 rounded-2xl flex items-center justify-center relative">
-                <Activity size={24} />
-              </div>
-              <div>
-                <div className="text-3xl font-black flex items-center gap-3">
-                  {liveUsersCount}
-                  <div className="relative flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-50"></span>
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-                  </div>
-                </div>
-                <div className="text-[10px] font-black text-slate-700 uppercase tracking-widest mt-1">Active Researchers</div>
-              </div>
-            </motion.div>
-
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ delay: 0.1 }} className="bg-white border border-[#E5E5DF] rounded-[12px] p-8 flex items-center gap-6">
-              <div className="w-14 h-14 bg-blue-500/10 text-blue-400 rounded-2xl flex items-center justify-center">
-                <Users size={24} />
-              </div>
-              <div>
-                <div className="text-3xl font-black">{totalMembersCount.toLocaleString()}+</div>
-                <div className="text-[10px] font-black text-slate-700 uppercase tracking-widest mt-1">Total Members</div>
-              </div>
-            </motion.div>
-
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ delay: 0.2 }} className="bg-white border border-[#E5E5DF] rounded-[12px] p-8 flex items-center gap-6">
-              <div className="w-14 h-14 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center">
-                <Database size={24} />
-              </div>
-              <div>
-                <div className="text-3xl font-black">230M+</div>
-                <div className="text-[10px] font-black text-slate-700 uppercase tracking-widest mt-1">Global Papers Indexed</div>
-              </div>
-            </motion.div>
+        {/* Verified Capabilities Strip (100% Real Facts Only) */}
+        <div className="max-w-6xl mx-auto mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
+            <div className="text-lg font-semibold text-[#0F172A] tabular-nums">31,000+ Q1–Q4 Ranked Journals</div>
+            <p className="text-xs text-slate-600 mt-1">
+              Quartile badges and citation metrics resolved cleanly across disciplines
+            </p>
+          </div>
+          <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
+            <div className="text-lg font-semibold text-[#0F172A]">9+ Live Sources</div>
+            <p className="text-xs text-slate-600 mt-1">
+              OpenAlex, PubMed, arXiv, Crossref, Europe PMC, DOAJ, DataCite, Zenodo &amp; Preprints
+            </p>
+          </div>
+          <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
+            <div className="text-lg font-semibold text-[#0F172A]">Zero Fabricated Citations</div>
+            <p className="text-xs text-slate-600 mt-1">
+              Claims link directly to real papers, DOIs, and uploaded PDF sections
+            </p>
+          </div>
+          <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
+            <div className="text-lg font-semibold text-[#0F172A]">Free Weekly Credits</div>
+            <p className="text-xs text-slate-600 mt-1">
+              Unlimited free paper search and weekly Research Agent credits — no card needed
+            </p>
           </div>
         </div>
       </section>
 
-      {/* Why Not ChatGPT? — Competitive Comparison */}
-      <section className="py-24 relative z-10 border-t border-[#E5E5DF]">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="text-center mb-14">
-            <h2 className="text-3xl md:text-5xl font-black mb-4">Why Not Just Use <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-400 to-orange-400">ChatGPT</span>?</h2>
-            <p className="text-slate-700 font-medium max-w-xl mx-auto">Generic AI tools aren't built for academic research. Here's the difference.</p>
-          </motion.div>
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="grid md:grid-cols-2 gap-6">
-            {/* Generic AI Column */}
-            <div className="bg-red-500/5 border border-red-500/20 rounded-[12px] p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 bg-red-500/10 text-red-400 rounded-xl flex items-center justify-center"><AlertTriangle size={20} /></div>
-                <h3 className="text-xl font-black text-red-400">Generic AI (ChatGPT, etc.)</h3>
-              </div>
-              <ul className="space-y-4 text-sm font-medium text-slate-700">
-                <li className="flex gap-3 items-start"><X size={16} className="text-red-400 shrink-0 mt-0.5" /> Hallucinates citations & fabricates sources</li>
-                <li className="flex gap-3 items-start"><X size={16} className="text-red-400 shrink-0 mt-0.5" /> Training data cutoff — no real-time papers</li>
-                <li className="flex gap-3 items-start"><X size={16} className="text-red-400 shrink-0 mt-0.5" /> No direct access to NCBI, arXiv, or OpenAlex</li>
-                <li className="flex gap-3 items-start"><X size={16} className="text-red-400 shrink-0 mt-0.5" /> Cannot verify or cross-reference claims</li>
-              </ul>
-            </div>
-            {/* ScholarHub AI Column */}
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-[12px] p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 bg-emerald-500/10 text-emerald-400 rounded-xl flex items-center justify-center"><CheckCircle2 size={20} /></div>
-                <h3 className="text-xl font-black text-emerald-400">ScholarHub AI</h3>
-              </div>
-              <ul className="space-y-4 text-sm font-medium text-slate-600">
-                <li className="flex gap-3 items-start"><CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" /> Grounded answers from real peer-reviewed papers</li>
-                <li className="flex gap-3 items-start"><CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" /> Real-time access to live academic databases</li>
-                <li className="flex gap-3 items-start"><CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" /> Unified search across NCBI, arXiv & OpenAlex</li>
-                <li className="flex gap-3 items-start"><CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" /> Every claim linked to its source with DOI</li>
-              </ul>
-            </div>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Why Manual Searching is Obsolete */}
-      <section className="py-24 relative z-10 border-t border-[#E5E5DF] bg-sds-bg/50">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="text-center mb-14">
-            <h2 className="text-3xl md:text-5xl font-black mb-4">Why use this instead of <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-blue-400">manual searching</span>?</h2>
-            <p className="text-slate-700 font-medium max-w-xl mx-auto">Manual verification takes hours. ScholarHub AI automates credibility checking instantly.</p>
-          </motion.div>
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="grid md:grid-cols-2 gap-6">
-            <div className="bg-blue-500/5 border border-blue-500/20 rounded-[12px] p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 bg-blue-500/10 text-blue-400 rounded-xl flex items-center justify-center"><Shield size={20} /></div>
-                <h3 className="text-xl font-black text-blue-400">Unmatched Authority</h3>
-              </div>
-              <p className="text-slate-600 font-medium leading-relaxed">Integrated with a 32,000+ Global Journal Database to instantly identify Q1-Q4 high-impact papers. Know exactly what you're citing at a glance.</p>
-            </div>
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-[12px] p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 bg-emerald-500/10 text-emerald-400 rounded-xl flex items-center justify-center"><CheckCircle2 size={20} /></div>
-                <h3 className="text-xl font-black text-emerald-400">Guaranteed Accuracy</h3>
-              </div>
-              <p className="text-slate-600 font-medium leading-relaxed">Stop reading low-quality preprints. Our engine cross-references Scimago (SJR) data to highlight verified peer-reviewed research effortlessly.</p>
-            </div>
-          </motion.div>
-        </div>
-      </section>
-
-                        {/* Core Features / Visual Catalog of Capabilities */}
-      <section className="py-24 relative z-10 border-t border-[#E5E5DF]">
-        <div className="max-w-6xl mx-auto px-6 md:px-8">
-          <div className="text-center mb-24">
-            <span className="text-xs font-semibold uppercase tracking-widest text-[#315CFF] block mb-3">
-              Capabilities Catalog
-            </span>
-            <h2 className="text-4xl md:text-5xl lg:text-6xl font-bold font-sds-content text-[#171717] tracking-tight mb-6">
-              Research takes many forms
+      {/* 2. Interactive 4-Tab Workspace Showcase */}
+      <section id="features" className="py-16 sm:py-20 border-t border-[#E5E5DF] bg-white px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-2xl mb-10">
+            <p className="text-xs font-semibold text-[#315CFF] mb-2">Interactive Workspace Preview</p>
+            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[#0F172A]">
+              Built for real academic workflows
             </h2>
-            <p className="text-slate-700 text-lg md:text-xl font-medium max-w-3xl mx-auto leading-relaxed">
-              Whether you need a quick answer or are planning a multi-month comprehensive review, ScholarHub AI can support you from beginning to end.
+            <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
+              Explore the four core tools researchers use from literature search through thesis writing and grant applications.
             </p>
           </div>
 
-          {/* Metrics of Excellence Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-24 border border-[#E5E5DF] rounded-[12px] bg-white p-8 shadow-sm">
-            <div className="flex flex-col items-center md:items-start p-4">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Compute Capacity</span>
-              <span className="text-3xl md:text-4xl font-bold text-[#171717] font-sds-content">1,280+ req/sec</span>
-              <span className="text-xs text-slate-600 mt-1">High-Throughput Node Scaler</span>
-            </div>
-            <div className="flex flex-col items-center md:items-start p-4 border-y md:border-y-0 md:border-x border-[#E5E5DF]">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Platform Stability</span>
-              <span className="text-3xl md:text-4xl font-bold text-[#171717] font-sds-content">99.9% Uptime</span>
-              <span className="text-xs text-slate-600 mt-1">Resilience Shield Architecture</span>
-            </div>
-            <div className="flex flex-col items-center md:items-start p-4">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Intelligence Layer</span>
-              <span className="text-3xl md:text-4xl font-bold text-[#171717] font-sds-content">Sub-second Cache</span>
-              <span className="text-xs text-slate-600 mt-1">Redis Zero-Latency Memory</span>
-            </div>
+          {/* Segmented Tabs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-8">
+            {WORKFLOW_TABS.map((tab) => {
+              const Icon = tab.icon
+              const selected = tab.id === activeTab
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2.5 px-4 py-3 rounded-xl text-left border transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-[#FAFAF8] text-slate-700 border-[#E5E5DF] hover:bg-slate-100'
+                  }`}
+                >
+                  <Icon size={16} className={selected ? 'text-blue-300 shrink-0' : 'text-slate-500 shrink-0'} />
+                  <span className="text-xs sm:text-sm font-medium truncate">{tab.label}</span>
+                </button>
+              )
+            })}
           </div>
 
-          {/* Feature Rows */}
-          <div className="space-y-24">
-
-            {/* Feature 1: Autonomous Research Agent */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16 border-b border-[#E5E5DF]">
-              <div className="lg:col-span-5 space-y-6">
-                <h3 className="text-3xl md:text-4xl font-bold font-sds-content text-[#171717] tracking-tight">Research agent</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Built for high-stakes decisions and rigorous academic workflows.</li>
-                  <li>Executes a multi-step ROS pipeline with active Chain-of-Thought (CoT) reasoning.</li>
-                  <li>Creates fully cited, zero-hallucination syntheses grounded directly in literature.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/agent')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
-                </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/research_agent.gif" 
-                  alt="Research agent demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
-              </div>
-            </div>
-
-            {/* Feature 2: Vision RAG - See What's Hidden in PDFs */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16 border-b border-[#E5E5DF]">
-              <div className="lg:col-span-5 space-y-6 lg:order-last">
-                <h3 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-sds-content text-[#171717] tracking-tight">See what's hidden in PDFs</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Automatically extracts charts, figures, and sequence diagrams directly from source PDFs.</li>
-                  <li>Makes visual evidence queryable inside your research chat session.</li>
-                  <li>Deep-links citations to specific visual positions in the documents.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/vision-rag')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
-                </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/see_whats_hidden_in_pdfs.gif" 
-                  alt="See what's hidden in PDFs demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
+          {/* Showcase Canvas */}
+          <div className="bg-[#FAFAF8] border border-[#E5E5DF] rounded-2xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 space-y-4">
+              <h3 className="text-xl sm:text-2xl font-semibold text-[#0F172A] leading-snug">
+                {activeTabMeta.headline}
+              </h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {activeTabMeta.description}
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      activeTab === 'search'
+                        ? '/research'
+                        : activeTab === 'agent'
+                        ? '/auditor'
+                        : activeTab === 'writing'
+                        ? '/writing-studio'
+                        : '/opportunities'
+                    )
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-[#0F172A] transition-colors cursor-pointer"
+                >
+                  <span>Open {activeTabMeta.label.split(' ')[0]} Workspace</span>
+                  <ArrowRight size={14} />
+                </button>
               </div>
             </div>
 
-            {/* Feature 3: Multi-Source Discovery */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16 border-b border-[#E5E5DF]">
-              <div className="lg:col-span-5 space-y-6">
-                <h3 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-sds-content text-[#171717] tracking-tight">Grounded in 138M+ papers</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Queries NCBI, PubMed, arXiv, and OpenAlex simultaneously in one search.</li>
-                  <li>Cascades results into a clean, unified waterfall feed ranked by academic weight.</li>
-                  <li>Filters out low-quality preprints and highlights peer-reviewed status.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/discovery')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
+            <div className="lg:col-span-7">
+              {activeTab === 'search' && (
+                <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <span className="text-xs font-medium text-slate-500">Merged Multi-Source Record · 2024</span>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                        Q1 Journal
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium tabular-nums">
+                        142 Citations
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <h4 className="text-base font-semibold text-[#0F172A] leading-snug">
+                      Low-Bit Post-Training Quantization for Edge Vision Transformers
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-1.5">
+                      L. Chen, R. Patel, M. Lindqvist · IEEE Transactions on Pattern Analysis and Machine Intelligence
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="px-2.5 py-1 rounded-md bg-blue-50 text-[#315CFF] font-medium">OpenAlex</span>
+                    <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium">Crossref</span>
+                    <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium">arXiv</span>
+                    <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 font-medium">Direct PDF</span>
+                    <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-medium">Dataset Linked</span>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAFAF8] border border-slate-200 text-xs font-medium text-slate-700">
+                        <Bookmark size={13} /> Save Paper
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAFAF8] border border-slate-200 text-xs font-medium text-slate-700">
+                        <Quote size={13} /> Copy APA / BibTeX
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[#315CFF]">
+                      <ExternalLink size={13} /> DOI Verified
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/grounded_in_138m_papers.gif" 
-                  alt="Grounded in 138M+ papers demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
-              </div>
-            </div>
+              )}
 
-            {/* Feature 4: Scholarship & News Hub */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16 border-b border-[#E5E5DF]">
-              <div className="lg:col-span-5 space-y-6 lg:order-last">
-                <h3 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-sds-content text-[#171717] tracking-tight">Scholarship & literature hub</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Matches your academic profile against global funding like DAAD and Erasmus.</li>
-                  <li>Delivers daily, AI-summarized literature news personalized to your domain interests.</li>
-                  <li>Keeps you updated on breakthroughs with domain-specific smart alerts.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/hub')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
+              {activeTab === 'agent' && (
+                <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-md bg-[#0F172A] text-white text-xs font-medium">Research Agent</span>
+                      <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium">Guided Mentor · 0 Credits</span>
+                    </div>
+                    <span className="text-xs font-medium text-slate-600">Export: Word / PDF / BibTeX</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-slate-500">
+                          <th className="py-2 pr-3 font-semibold">Study</th>
+                          <th className="py-2 pr-3 font-semibold">Method</th>
+                          <th className="py-2 pr-3 font-semibold">Sample / Scope</th>
+                          <th className="py-2 font-semibold">Verified Source</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        <tr>
+                          <td className="py-2.5 pr-3 font-medium text-[#0F172A]">Zhang et al. (2024)</td>
+                          <td className="py-2.5 pr-3">Mixed-precision INT4/INT8</td>
+                          <td className="py-2.5 pr-3 tabular-nums">12 edge benchmarks</td>
+                          <td className="py-2.5 text-[#315CFF] font-medium">DOI · p. 6</td>
+                        </tr>
+                        <tr>
+                          <td className="py-2.5 pr-3 font-medium text-[#0F172A]">Alvarez et al. (2023)</td>
+                          <td className="py-2.5 pr-3">Hessian-aware pruning</td>
+                          <td className="py-2.5 pr-3 tabular-nums">3 hospital cohorts</td>
+                          <td className="py-2.5 text-[#315CFF] font-medium">PMID · p. 11</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/scholarship_literature_hub.gif" 
-                  alt="Scholarship & literature hub demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
-              </div>
-            </div>
+              )}
 
-            {/* Feature 5: Guided Research Academy */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16 border-b border-[#E5E5DF]">
-              <div className="lg:col-span-5 space-y-6">
-                <h3 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-sds-content text-[#171717] tracking-tight">Guided research academy</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Learn systematic research methodologies, paper writing, and meta-analyses.</li>
-                  <li>Go through interactive modules with real-time feedback from an AI Mentor.</li>
-                  <li>Build academic masteries and verify your scientific credentials.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/academy')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
+              {activeTab === 'writing' && (
+                <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <span className="text-xs font-semibold text-[#0F172A]">Academic Polisher &amp; Citation Integrity</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                      <CheckCircle2 size={13} /> 100% Citations &amp; Numbers Preserved
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200/80 space-y-1.5">
+                      <div className="font-semibold text-amber-900">Before · Uniform Phrasing Flagged</div>
+                      <p className="text-slate-700 leading-relaxed">
+                        &ldquo;In today&apos;s landscape, attention mechanisms play a pivotal role{' '}
+                        <span className="font-semibold text-[#0F172A]">(Vaswani et al., 2017)</span> and achieved{' '}
+                        <span className="font-semibold text-[#0F172A]">p &lt; 0.001</span>.&rdquo;
+                      </p>
+                    </div>
+                    <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200/80 space-y-1.5">
+                      <div className="font-semibold text-emerald-900">After · Natural Academic Prose</div>
+                      <p className="text-slate-700 leading-relaxed">
+                        &ldquo;Self-attention layers anchor modern sequence modeling{' '}
+                        <span className="font-semibold text-emerald-800">(Vaswani et al., 2017)</span>, yielding statistically significant gains (
+                        <span className="font-semibold text-emerald-800">p &lt; 0.001</span>).&rdquo;
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/guided_research_academy.gif" 
-                  alt="Guided research academy demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
-              </div>
-            </div>
+              )}
 
-            {/* Feature 6: Auditor & Shareable Audits */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center py-16">
-              <div className="lg:col-span-5 space-y-6 lg:order-last">
-                <h3 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-sds-content text-[#171717] tracking-tight">Verify and share research audits</h3>
-                <ul className="space-y-4 text-xl sm:text-2xl text-slate-900 list-disc pl-6 font-semibold leading-relaxed">
-                  <li>Run detailed, verification-backed audits on paper claims, calculations, and data consistency.</li>
-                  <li>Share completed audit links publicly with other researchers, publishers, or journals.</li>
-                  <li>Transparent audit logs showing verification passes or discrepancies.</li>
-                </ul>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => navigate('/features/auditor')}
-                    className="inline-flex items-center gap-2 text-[#315CFF] hover:text-[#2547d0] font-black text-base transition-colors cursor-pointer"
-                  >
-                    <span>Learn more</span>
-                    <ArrowRight size={18} />
-                  </button>
+              {activeTab === 'explore' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                        NSF / Grants.gov
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 font-medium">
+                        <Clock size={12} /> Live Deadline
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-semibold text-[#0F172A] leading-snug">
+                      Graduate &amp; Postdoctoral Research Fellowship Call
+                    </h4>
+                    <p className="text-xs text-slate-600">
+                      Official portal link, verified eligibility, and 1-click bookmarking.
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#315CFF]">
+                        <Users size={13} /> OpenAlex Advisor Match
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-600 tabular-nums">Real h-index</span>
+                    </div>
+                    <h4 className="text-sm font-semibold text-[#0F172A] leading-snug">
+                      Active Publishing Faculty in Your Discipline
+                    </h4>
+                    <p className="text-xs text-slate-600">
+                      View institution, verified citation metrics, and 6 open dataset repositories (Zenodo, OpenML, Figshare, Dataverse, Dryad, Kaggle).
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="lg:col-span-7 w-full aspect-[2186/1080] rounded-[16px] overflow-hidden shadow-md border border-[#E5E5DF] bg-white group hover:border-[#315CFF] hover:shadow-lg transition-all relative">
-                <img 
-                  src="/gif/verify_and_share_research_audits.gif" 
-                  alt="Verify and share research audits demonstration" 
-                  className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-500" 
-                  loading="lazy"
-                />
-              </div>
+              )}
             </div>
-
           </div>
         </div>
       </section>
 
-      {/* Section: Available Everywhere */}
-      <section className="py-32 relative z-10 border-t border-[#E5E5DF] bg-sds-bg/50">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl md:text-5xl font-black mb-6">Research on Any Device</h2>
-            <p className="text-slate-700 font-medium max-w-2xl mx-auto">ScholarHub AI is built to seamlessly sync across all your devices, giving you access to your library wherever you go.</p>
+      {/* 3. Why Researchers Switch Comparison Block */}
+      <section className="py-16 sm:py-20 border-t border-[#E5E5DF] px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-2xl mb-10">
+            <p className="text-xs font-semibold text-[#315CFF] mb-2">6 Tabs vs. 1 Workspace</p>
+            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[#0F172A]">
+              Why researchers switch from disconnected tools
+            </h2>
           </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="bg-[#F3F3EF]/40 border border-[#E5E5DF] rounded-[12px] p-8 text-center flex flex-col items-center">
-              <div className="w-16 h-16 bg-blue-500/10 text-blue-400 rounded-2xl flex items-center justify-center mb-6">
-                <Globe size={40} />
-              </div>
-              <h3 className="text-2xl font-black mb-4">Web</h3>
-              <p className="text-slate-700 font-medium leading-relaxed">Access instantly via any browser. No installation required for immediate discovery.</p>
-            </motion.div>
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ delay: 0.1 }} className="bg-[#F3F3EF]/40 border border-[#E5E5DF] rounded-[12px] p-8 text-center flex flex-col items-center relative overflow-hidden">
-              <div className="absolute top-0 right-0 p-4">
-                <span className="px-4 py-1.5 bg-indigo-500/20 text-indigo-400 text-[10px] font-black uppercase tracking-widest rounded-full border border-indigo-500/20">New</span>
-              </div>
-              <div className="w-16 h-16 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center mb-6">
-                <Monitor size={40} />
-              </div>
-              <h3 className="text-2xl font-black mb-4">Desktop App</h3>
-              <p className="text-slate-700 font-medium leading-relaxed">Full-screen focus mode for deep research. Optimized for Windows.</p>
-            </motion.div>
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ delay: 0.2 }} className="bg-[#F3F3EF]/40 border border-[#E5E5DF] rounded-[12px] p-8 text-center flex flex-col items-center relative overflow-hidden">
-              <div className="absolute top-0 right-0 p-4">
-                <span className="px-4 py-1.5 bg-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-widest rounded-full border border-emerald-500/20">New</span>
-              </div>
-              <div className="w-16 h-16 bg-emerald-500/10 text-emerald-400 rounded-2xl flex items-center justify-center mb-6">
-                <Smartphone size={40} />
-              </div>
-              <h3 className="text-2xl font-black mb-4">Mobile App</h3>
-              <p className="text-slate-700 font-medium leading-relaxed">Carry your library in your pocket. Seamless research on the go.</p>
-            </motion.div>
-          </div>
-        </div>
-      </section>
 
-      {/* Section C: How It Works */}
-      <section id="tutorial" className="py-32 bg-sds-bg/80 relative z-10 border-t border-[#E5E5DF]">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <div className="grid lg:grid-cols-2 gap-16 items-center">
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} className="relative">
-              <div className="absolute inset-0 bg-blue-500/10 blur-[100px] rounded-full"></div>
-              <img src="/gif.gif" alt="App Demo Workflow" className="rounded-[12px] shadow-sm border border-[#E5E5DF] relative z-10 w-full object-cover aspect-[4/3] bg-[#F3F3EF]" onError={(e) => e.target.src='https://placehold.co/800x600/1e293b/3b82f6?text=Demo+GIF+Placeholder'} />
-            </motion.div>
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
-              <h2 className="text-4xl md:text-5xl font-black mb-10">How It Works</h2>
-              <div className="space-y-8 mb-12">
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-black shrink-0">1</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">Search Your Niche</h4>
-                    <p className="text-slate-700 font-medium">Input your core topic. Our semantic engine retrieves the most relevant, peer-reviewed global papers.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-black shrink-0">2</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">AI Synthesis & Analysis</h4>
-                    <p className="text-slate-700 font-medium">Llama 3.1 reads through the PDFs, extracting methodologies, results, and critical insights automatically.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-black shrink-0">3</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">Generate Literature Review</h4>
-                    <p className="text-slate-700 font-medium">Export a formatted, properly cited literature review or identify distinct research gaps with one click.</p>
-                  </div>
-                </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-6 sm:p-8 space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-[#0F172A]">Fragmented Tool Stack</h3>
+                <span className="text-xs font-medium text-slate-500">Manual stitching</span>
               </div>
-              
-              <div className="w-full aspect-video rounded-2xl overflow-hidden border border-[#E5E5DF] shadow-sm">
-                <iframe 
-                  src="https://www.youtube.com/embed/QW8tsbBkg4w?rel=0" 
-                  title="Full Tutorial" 
-                  className="w-full h-full object-cover bg-sds-bg"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                  allowFullScreen
-                ></iframe>
+              <ul className="space-y-3.5 text-sm text-slate-600">
+                <li className="flex items-start gap-3">
+                  <X size={16} className="text-red-500 shrink-0 mt-0.5" />
+                  <span>Switching between multiple search portals and hunting manually for open PDFs and Q1–Q4 rankings.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <X size={16} className="text-red-500 shrink-0 mt-0.5" />
+                  <span>Generic chatbots that invent references or pull unverified summaries from outdated web caches.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <X size={16} className="text-red-500 shrink-0 mt-0.5" />
+                  <span>Rewriting tools that corrupt APA citations, percentages, and statistical p-values.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <X size={16} className="text-red-500 shrink-0 mt-0.5" />
+                  <span>Outdated scholarship aggregators packed with expired fellowships and synthetic dates.</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="bg-white border border-slate-300 rounded-2xl p-6 sm:p-8 space-y-5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-[#0F172A]">One Workspace on ScholarHub AI</h3>
+                <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  Verified pipeline
+                </span>
               </div>
-            </motion.div>
+              <ul className="space-y-3.5 text-sm text-slate-700">
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Deduplicated search across 9+ indexes with normalized Q1–Q4 quartile tags and direct PDF links.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Free Research Mentor coaching and inspectable paper shortlists before any credit is deducted.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Citation-locked Writing Studio that preserves every in-text reference and numeric result.</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Live funding streams, 6 dataset repositories, and real OpenAlex advisor matching in one place.</span>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Testimonials Section Component */}
-      <Testimonials />
+      {/* 4. All-Disciplines Clarity Strip */}
+      <section className="py-14 border-t border-[#E5E5DF] bg-white px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            <div>
+              <p className="text-xs font-semibold text-[#315CFF] mb-1.5">Built for Every Department</p>
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#0F172A]">
+                Adapts to your exact research field
+              </h2>
+            </div>
+            <p className="text-sm text-slate-600 max-w-md">
+              Select a broad discipline or enter a custom niche during setup to tailor paper prompts, news, and advisor discovery.
+            </p>
+          </div>
 
-      {/* 3D Success Hall Entry */}
-      <section className="relative z-20 w-full mt-20 mb-20 py-24 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-indigo-500/10 via-transparent to-transparent border-y border-indigo-500/10 overflow-hidden">
-        <div className="w-full 2xl:px-12 mx-auto px-6 text-center relative z-10">
-          <h2 className="text-3xl md:text-5xl font-black mb-6 text-sds-text tracking-tight">Explore Researcher Activities & Success</h2>
-          <p className="text-slate-700 font-medium mb-14 text-base md:text-lg max-w-2xl mx-auto leading-relaxed">
-            Step inside our immersive 3D dimension to see real-time updates, community breakthroughs, and success stories from researchers using ScholarHub AI.
-          </p>
-          
-          <div className="relative inline-flex items-center justify-center w-full md:w-auto">
-            {/* Left Decorative Element (Desktop) */}
-            <motion.div 
-              animate={{ y: [10, -10, 10], rotate: [-5, 5, -5] }} 
-              transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-              className="hidden md:flex absolute -left-32 top-1/2 -translate-y-1/2 w-16 h-16 bg-blue-500/10 backdrop-blur-xl border border-blue-500/20 rounded-2xl items-center justify-center text-blue-400 shadow-sm shadow-blue-500/20"
-            >
-              <Book size={28} />
-            </motion.div>
-
-            {/* The Breathing Hero CTA */}
-            <div className="relative w-full md:w-auto inline-block group">
-              {/* Continuous Breathing Glow */}
-              <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-indigo-600 blur-[25px] opacity-50 animate-pulse rounded-full group-hover:opacity-50 transition-opacity: 0y duration-500"></div>
-              
-              <button 
-                onClick={() => navigate('/success-stories')} 
-                className="relative w-full md:w-auto px-10 md:px-12 py-5 bg-blue-600 hover:bg-blue-700 text-sds-text rounded-full font-black uppercase tracking-widest text-sm md:text-base shadow-sm transition-all duration-300 hover:scale-[1.02] active:scale-95 inline-flex items-center justify-center gap-3 border border-white/20"
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {DISCIPLINES.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => navigate(`/research?q=${encodeURIComponent(item.name)}`)}
+                className="text-left p-4 rounded-xl bg-[#FAFAF8] hover:bg-slate-100/80 border border-[#E5E5DF] transition-colors flex items-start justify-between gap-3 group cursor-pointer"
               >
-                <Sparkles className="text-blue-200" size={24} />
-                <span>🌐 ENTER THE 3D ACTIVITY HUB</span>
+                <div>
+                  <div className="text-sm font-semibold text-[#0F172A] group-hover:text-[#315CFF] transition-colors">
+                    {item.name}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1">{item.focus}</div>
+                </div>
+                <ArrowRight size={15} className="text-slate-400 group-hover:text-[#315CFF] shrink-0 mt-0.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Transparent Free vs. Paid Value Snapshot */}
+      <section className="py-16 sm:py-20 border-t border-[#E5E5DF] px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+            <div>
+              <p className="text-xs font-semibold text-[#315CFF] mb-2">Transparent Plans</p>
+              <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[#0F172A]">
+                Start free, upgrade when your thesis or lab grows
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/pricing')}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#315CFF] hover:text-[#2547d0] transition-colors cursor-pointer shrink-0"
+            >
+              <span>Compare All Plans</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Free Plan */}
+            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-6 sm:p-7 flex flex-col justify-between">
+              <div>
+                <div className="text-sm font-semibold text-[#0F172A]">Free</div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-3xl font-semibold text-[#0F172A] tabular-nums">
+                    ৳{Number(freeTier.monthly_price_bdt || 0).toLocaleString('en-US')}
+                  </span>
+                  <span className="text-xs text-slate-500">/ forever</span>
+                </div>
+                <p className="text-xs text-slate-600 mt-2">{freeTier.description}</p>
+                <ul className="mt-6 space-y-3 text-xs sm:text-sm text-slate-700">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="tabular-nums">20 ranked papers per search across 9+ databases</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="tabular-nums">{freeTier.monthly_credits || 500} weekly credits + unlimited free coaching</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="tabular-nums">PDF uploads up to 25 MB ({freeTier.daily_pdf_upload_limit || 3}/day)</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="tabular-nums">Writing Studio checks up to 600 words</span>
+                  </li>
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate(user ? '/research' : '/auth?mode=register')}
+                className="mt-8 w-full py-2.5 px-4 bg-[#FAFAF8] hover:bg-slate-100 border border-slate-300 text-[#0F172A] text-sm font-medium rounded-lg transition-colors cursor-pointer"
+              >
+                {user ? 'Open Workspace' : 'Get Started Free'}
               </button>
             </div>
 
-            {/* Right Decorative Element (Desktop) */}
-            <motion.div 
-              animate={{ y: [-10, 10, -10], rotate: [5, -5, 5] }} 
-              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-              className="hidden md:flex absolute -right-32 top-1/2 -translate-y-1/2 w-16 h-16 bg-indigo-500/10 backdrop-blur-xl border border-indigo-500/20 rounded-2xl items-center justify-center text-indigo-400 shadow-sm shadow-indigo-500/20"
-            >
-              <Atom size={28} />
-            </motion.div>
+            {/* Starter Plan */}
+            <div className="bg-white border-2 border-[#315CFF] rounded-2xl p-6 sm:p-7 flex flex-col justify-between shadow-sm">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#0F172A]">Starter</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#315CFF] text-xs font-semibold">
+                    Popular
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-3xl font-semibold text-[#0F172A] tabular-nums">
+                    ৳{Number(starterTier.monthly_price_bdt ?? 199).toLocaleString('en-US')}
+                  </span>
+                  <span className="text-xs text-slate-500">/ month</span>
+                </div>
+                <p className="text-xs text-slate-600 mt-2">{starterTier.description}</p>
+                <ul className="mt-6 space-y-3 text-xs sm:text-sm text-slate-700">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
+                    <span className="tabular-nums">100 ranked papers per search + full Q1–Q4 filters</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
+                    <span className="tabular-nums">{(starterTier.monthly_credits || 1500).toLocaleString('en-US')} weekly credits + {starterTier.daily_pdf_upload_limit || 9} PDFs/day</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
+                    <span className="tabular-nums">10,000-word Writing Studio scans + fair-use polishing</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
+                    <span>Word, PDF, and BibTeX research report exports</span>
+                  </li>
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/pricing')}
+                className="mt-8 w-full py-2.5 px-4 bg-[#315CFF] hover:bg-[#2547d0] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+              >
+                Choose Starter
+              </button>
+            </div>
+
+            {/* Pro Plan */}
+            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-6 sm:p-7 flex flex-col justify-between">
+              <div>
+                <div className="text-sm font-semibold text-[#0F172A]">Pro</div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-3xl font-semibold text-[#0F172A] tabular-nums">
+                    ৳{Number(proTier.monthly_price_bdt ?? 499).toLocaleString('en-US')}
+                  </span>
+                  <span className="text-xs text-slate-500">/ month</span>
+                </div>
+                <p className="text-xs text-slate-600 mt-2">{proTier.description}</p>
+                <ul className="mt-6 space-y-3 text-xs sm:text-sm text-slate-700">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="tabular-nums">{(proTier.monthly_credits || 3000).toLocaleString('en-US')} weekly credits + {proTier.daily_pdf_upload_limit || 15} PDFs/day</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Deep Effort multi-paper synthesis &amp; systematic evidence matrices</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Full Writing Studio access (10,000-word checks + polishing)</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Includes Family / Study Share (Add up to 3 members)</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Advisor outreach drafting &amp; Research Lab Pro inheritance</span>
+                  </li>
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/pricing')}
+                className="mt-8 w-full py-2.5 px-4 bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+              >
+                Choose Pro
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Section D: Pricing Preview */}
-      <section className="py-32 relative z-10 border-t border-[#E5E5DF]">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <div className="text-center mb-20">
-            <h2 className="text-4xl md:text-5xl font-black mb-6">Simple, Transparent Pricing</h2>
-            <p className="text-slate-700 font-medium max-w-2xl mx-auto">No hidden fees. Upgrade when your research demands it.</p>
+      {/* 6. Concise FAQ Section */}
+      <section className="py-16 sm:py-20 border-t border-[#E5E5DF] bg-white px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto">
+          <div className="mb-10">
+            <p className="text-xs font-semibold text-[#315CFF] mb-2">Common Questions</p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#0F172A]">
+              Frequently asked questions
+            </h2>
           </div>
-          
-          <div className="grid md:grid-cols-3 gap-8 mb-16 w-full max-w-7xl mx-auto px-6">
-            <div className="bg-[#F3F3EF]/40 border border-[#E5E5DF] rounded-[12px] p-8 text-center flex flex-col">
-              <h3 className="text-lg font-black uppercase tracking-widest text-slate-700 mb-2">Free</h3>
-              <div className="text-4xl font-black mb-6">৳0<span className="text-sm text-slate-700 font-medium">/forever</span></div>
-              <ul className="space-y-4 mb-8 flex-1 text-sm font-medium text-slate-600 text-left">
-                <li className="flex gap-3"><CheckCircle2 className="text-blue-400 shrink-0" size={18} /> 3 AI Power-Uses / day</li>
-                <li className="flex gap-3"><CheckCircle2 className="text-blue-400 shrink-0" size={18} /> All databases access</li>
-              </ul>
-            </div>
-            <div className="bg-gradient-to-b from-blue-50 to-blue-100/50 border-2 border-blue-300 rounded-[12px] p-8 text-center flex flex-col relative transform md:-translate-y-4 shadow-sm shadow-blue-500/10">
-              <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-500 text-sds-text text-[10px] font-black uppercase tracking-[0.2em] px-4 py-1.5 rounded-full">Most Popular</div>
-              <h3 className="text-lg font-black uppercase tracking-widest text-blue-700 mb-2 mt-2">Starter</h3>
-              <div className="text-4xl font-black mb-6">৳150<span className="text-sm text-slate-700 font-medium">/mo</span></div>
-              <ul className="space-y-4 mb-8 flex-1 text-sm font-medium text-slate-600 text-left">
-                <li className="flex gap-3"><CheckCircle2 className="text-blue-400 shrink-0" size={18} /> 50 AI Power-Uses / day</li>
-                <li className="flex gap-3"><CheckCircle2 className="text-blue-400 shrink-0" size={18} /> Advanced Filters & Customization</li>
-              </ul>
-            </div>
-            <div className="bg-[#F3F3EF]/40 border border-[#E5E5DF] rounded-[12px] p-8 text-center flex flex-col">
-              <h3 className="text-lg font-black uppercase tracking-widest text-amber-400 mb-2">Pro</h3>
-              <div className="text-4xl font-black mb-6">৳500<span className="text-sm text-slate-700 font-medium">/mo</span></div>
-              <ul className="space-y-4 mb-8 flex-1 text-sm font-medium text-slate-600 text-left">
-                <li className="flex gap-3"><CheckCircle2 className="text-amber-400 shrink-0" size={18} /> 100 AI Power-Uses / day</li>
-                <li className="flex gap-3"><CheckCircle2 className="text-amber-400 shrink-0" size={18} /> Full Research IDE Workspace</li>
-              </ul>
-            </div>
-          </div>
-          
-          <div className="text-center">
-            <button onClick={() => navigate('/pricing')} className="px-8 py-4 bg-white/5 hover:bg-white/10 border border-[#E5E5DF] rounded-2xl text-sm font-black uppercase tracking-widest transition-all hover:scale-105 inline-flex items-center gap-3">
-              See Full Pricing <ArrowRight size={18} />
-            </button>
+
+          <div className="divide-y divide-[#E5E5DF] border border-[#E5E5DF] rounded-2xl bg-[#FAFAF8]">
+            {FAQ_ITEMS.map((item, i) => {
+              const isOpen = openFaq === i
+              return (
+                <div key={item.q} className="px-5 sm:px-6">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(isOpen ? null : i)}
+                    aria-expanded={isOpen}
+                    className="w-full py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
+                  >
+                    <span className="text-sm sm:text-base font-medium text-[#0F172A]">{item.q}</span>
+                    <ChevronDown
+                      size={16}
+                      className={`text-slate-500 shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <p className="pb-5 text-sm text-slate-600 leading-relaxed pr-6">{item.a}</p>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </div>
       </section>
 
-      {/* Section: Public Portals Gateway */}
-      <section className="py-24 relative z-10 border-t border-[#E5E5DF] bg-[#FAFAF8]">
-        <style>{`
-          @keyframes clickPulse {
-            0%, 100% { transform: scale(1); opacity: 0.8; }
-            50% { transform: scale(1.35); opacity: 1; }
-          }
-          .click-pulsar {
-            animation: clickPulse 1.6s infinite ease-in-out;
-          }
-        `}</style>
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <div className="text-center mb-16 space-y-4">
-            <h2 className="text-4xl md:text-5xl font-black text-slate-900 tracking-tight">Open Research Portals</h2>
-            <p className="text-slate-800 font-semibold max-w-3xl mx-auto text-lg leading-relaxed">
-              Explore our publicly accessible portals designed to empower global scientific collaborations and career advancement.
+      {/* 7. Calm Closing CTA */}
+      <section className="py-16 border-t border-[#E5E5DF] px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto bg-[#0F172A] text-white rounded-2xl p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight">
+              Start your next literature review in minutes — free forever to begin.
+            </h2>
+            <p className="text-sm sm:text-base text-slate-300">
+              Join with weekly free credits, search verified journals immediately, and upgrade only when your work requires higher volume.
             </p>
           </div>
-
-          <div className="grid md:grid-cols-3 gap-8">
-            {/* news portal */}
-            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-8 flex flex-col justify-between hover:border-slate-350 transition-colors shadow-2xs relative group">
-              <div className="space-y-4">
-                <div className="p-3 bg-blue-50 border border-blue-100 text-[#315CFF] rounded-xl w-fit">
-                  <Megaphone size={24} />
-                </div>
-                <h3 className="text-3xl font-black text-[#171717]">Scientific News Digest</h3>
-                <p className="text-base text-slate-700 leading-relaxed font-semibold">
-                  Stay updated with daily, AI-summarized literature releases, publisher breakthroughs, and domain-specific alerts.
-                </p>
-              </div>
-              <div className="mt-8 pt-4 border-t border-[#E5E5DF]/60 flex items-center justify-between">
-                <button
-                  onClick={() => navigate('/news')}
-                  className="px-6 py-3 bg-[#315CFF] text-white rounded-lg text-sm font-extrabold transition-all shadow-xs hover:bg-[#2547d0] cursor-pointer inline-flex items-center gap-2 relative overflow-visible"
-                >
-                  <span>Access News Feed</span>
-                  <ArrowRight size={14} />
-                  {/* Clicking Indicator pointer */}
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white border border-[#E5E5DF] shadow-sm">
-                    <span className="click-pulsar absolute inline-flex h-3.5 w-3.5 rounded-full bg-[#315CFF] opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#315CFF]"></span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* opportunities portal */}
-            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-8 flex flex-col justify-between hover:border-slate-350 transition-colors shadow-2xs relative group">
-              <div className="space-y-4">
-                <div className="p-3 bg-purple-50 border border-purple-100 text-purple-600 rounded-xl w-fit">
-                  <GraduationCap size={24} />
-                </div>
-                <h3 className="text-3xl font-black text-[#171717]">Opportunities Matcher</h3>
-                <p className="text-base text-slate-700 leading-relaxed font-semibold">
-                  Scrapes global institutions (DAAD, Erasmus, EURAXESS) to match researcher profiles against live PhD and Postdoc positions.
-                </p>
-              </div>
-              <div className="mt-8 pt-4 border-t border-[#E5E5DF]/60 flex items-center justify-between">
-                <button
-                  onClick={() => navigate('/opportunities')}
-                  className="px-6 py-3 bg-[#315CFF] text-white rounded-lg text-sm font-extrabold transition-all shadow-xs hover:bg-[#2547d0] cursor-pointer inline-flex items-center gap-2 relative overflow-visible"
-                >
-                  <span>Browse Opportunities</span>
-                  <ArrowRight size={14} />
-                  {/* Clicking Indicator pointer */}
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white border border-[#E5E5DF] shadow-sm">
-                    <span className="click-pulsar absolute inline-flex h-3.5 w-3.5 rounded-full bg-[#315CFF] opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#315CFF]"></span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* academy portal */}
-            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-8 flex flex-col justify-between hover:border-slate-350 transition-colors shadow-2xs relative group">
-              <div className="space-y-4">
-                <div className="p-3 bg-rose-50 border border-rose-100 text-rose-600 rounded-xl w-fit">
-                  <BookOpen size={24} />
-                </div>
-                <h3 className="text-3xl font-black text-[#171717]">Guided Research Academy</h3>
-                <p className="text-base text-slate-700 leading-relaxed font-semibold">
-                  Interactive curricula covering meta-analyses, proposal composition, and writing steps guided by our AI Mentor.
-                </p>
-              </div>
-              <div className="mt-8 pt-4 border-t border-[#E5E5DF]/60 flex items-center justify-between">
-                <button
-                  onClick={() => navigate('/academy')}
-                  className="px-6 py-3 bg-[#315CFF] text-white rounded-lg text-sm font-extrabold transition-all shadow-xs hover:bg-[#2547d0] cursor-pointer inline-flex items-center gap-2 relative overflow-visible"
-                >
-                  <span>Enter Academy Workspace</span>
-                  <ArrowRight size={14} />
-                  {/* Clicking Indicator pointer */}
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white border border-[#E5E5DF] shadow-sm">
-                    <span className="click-pulsar absolute inline-flex h-3.5 w-3.5 rounded-full bg-[#315CFF] opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#315CFF]"></span>
-                  </span>
-                </button>
-              </div>
-            </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate(user ? '/research' : '/auth?mode=register')}
+              className="px-6 py-3 bg-[#315CFF] hover:bg-[#2547d0] text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>{user ? 'Go to Find Papers' : 'Sign Up Free'}</span>
+              <ArrowRight size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/opportunities')}
+              className="px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-sm font-medium rounded-lg transition-colors cursor-pointer"
+            >
+              Browse Scholarships
+            </button>
           </div>
-        </div>
-      </section>
-
-      {/* Section E: Community Integration */}
-      <section className="py-32 relative z-10 border-t border-[#E5E5DF] overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-7xl h-[400px] bg-[#5865F2]/10 blur-[120px] rounded-full pointer-events-none" />
-        <div className="w-full max-w-7xl mx-auto px-6 relative z-10">
-          <div className="grid lg:grid-cols-2 gap-16 items-center">
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#5865F2]/10 text-[#5865F2] text-xs font-black uppercase tracking-widest mb-6 border border-[#5865F2]/20">
-                <MessageSquare size={14} /> Join Discord
-              </div>
-              <h2 className="text-4xl md:text-5xl font-black mb-6">Join Our Research Community</h2>
-              <p className="text-slate-700 font-medium mb-10 text-lg">Connect with global peers, get direct support from the developers, and stay updated on the latest AI capabilities added to ScholarHub.</p>
-              <a 
-                href="https://discord.gg/6p2zTMNK" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-3 px-8 py-5 bg-[#5865F2] hover:bg-[#4752C4] text-sds-text rounded-2xl text-sm font-black uppercase tracking-widest transition-all shadow-sm shadow-[#5865F2]/20 hover:scale-105 hover:-translate-y-1"
-              >
-                Accept Invite <ArrowRight size={18} />
-              </a>
-            </motion.div>
-            <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} className="flex justify-center lg:justify-end">
-              <div className="p-4 bg-sds-bg/50 backdrop-blur-xl border border-[#E5E5DF] rounded-[12px] shadow-sm relative overflow-hidden group">
-                <div className="absolute inset-0 bg-gradient-to-tr from-[#5865F2]/20 to-transparent opacity-50 group-hover:opacity-50 transition-opacity: 0y duration-500 pointer-events-none"></div>
-                <iframe src="https://discord.com/widget?id=1487496436391346208&theme=dark" width="350" height="500" allowtransparency="true" frameBorder="0" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts" className="rounded-xl relative z-10 w-full max-w-[350px]"></iframe>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ Section */}
-      <section className="py-24 relative z-10 border-t border-[#E5E5DF]">
-        <div className="w-full max-w-7xl mx-auto px-6">
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="text-center mb-14">
-            <h2 className="text-3xl md:text-5xl font-black mb-4">Frequently Asked Questions</h2>
-            <p className="text-slate-700 font-medium">Quick answers to common questions about ScholarHub AI.</p>
-          </motion.div>
-          <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="space-y-4">
-            {FAQ_ITEMS.map((item, i) => (
-              <div key={i} className="bg-white border border-[#E5E5DF] rounded-2xl overflow-hidden transition-colors hover:border-slate-600/60">
-                <button
-                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  className="w-full flex items-center justify-between gap-4 px-6 py-5 text-left cursor-pointer"
-                >
-                  <span className="text-base font-bold text-sds-text">{item.q}</span>
-                  <ChevronDown size={18} className={`text-slate-700 shrink-0 transition-transform duration-300 ${openFaq === i ? 'rotate-180' : ''}`} />
-                </button>
-                <AnimatePresence initial={false}>
-                  {openFaq === i && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.3, ease: 'easeInOut' }}
-                      className="overflow-hidden"
-                    >
-                      <p className="px-6 pb-6 text-sm text-slate-700 font-medium leading-relaxed">{item.a}</p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            ))}
-          </motion.div>
         </div>
       </section>
 
       <Footer />
-      <CookieBanner />
     </div>
   )
 }

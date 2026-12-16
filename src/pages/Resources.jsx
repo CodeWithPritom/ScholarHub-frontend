@@ -2,6 +2,7 @@ import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, ExternalLink, Dna, FileText, Search, Database, HelpCircle, ArrowLeft, ArrowUpRight } from 'lucide-react'
 import Footer from '../Footer'
+import SEOHead from '../components/SEOHead'
 import { motion } from 'framer-motion'
 
 const Resources = () => {
@@ -61,6 +62,11 @@ const Resources = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans selection:bg-blue-100 selection:text-blue-700 flex flex-col">
+      <SEOHead
+        title="Academic Databases & Research Resources | ScholarHub AI"
+        description="Explore verified academic databases including PubMed, arXiv, OpenAlex, and Europe PMC integrated within ScholarHub AI."
+        canonicalPath="/resources"
+      />
       
       {/* Navbar Minimal */}
       <nav className="border-b border-slate-200 bg-white/80 backdrop-blur-md sticky top-0 z-50">

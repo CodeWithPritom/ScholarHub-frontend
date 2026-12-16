@@ -17,6 +17,7 @@ import { BASE_URL } from '../utils/api';
 import { supabase } from '../supabaseClient';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import { VisualDispatcher } from '../components/uve/VisualDispatcher';
+import SEOHead from '../components/SEOHead';
 
 const cleanProps = ({ style, node, ...rest }) => {
   const validStyle = (style && typeof style === 'object' && !Array.isArray(style)) ? style : undefined;
@@ -581,6 +582,12 @@ export const SharedAudit = ({ user: propUser, onLogout }) => {
 
   return (
     <WorkspaceLayout user={user} onLogout={onLogout}>
+      <SEOHead
+        title={`${title || 'Shared Research Audit'} | ScholarHub AI`}
+        description="Private shared research session snapshot on ScholarHub AI."
+        canonicalPath={`/shared/${shareToken || ''}`}
+        robots="noindex, nofollow"
+      />
       <div className="h-full flex flex-col bg-slate-50 text-slate-800 overflow-hidden">
         {/* Top App Bar — ChatGPT/Claude Shared Model */}
         <div className="px-4 py-3 bg-white border-b border-slate-200/80 flex items-center justify-between shadow-2xs gap-4 shrink-0">

@@ -1,12 +1,11 @@
-import React from 'react';
 import { Clock } from 'lucide-react';
 
 const DeadlineCountdown = ({ deadline }) => {
   if (!deadline) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
         <Clock size={11} />
-        <span>Open Rolling</span>
+        <span>Rolling / Check Portal</span>
       </span>
     );
   }
@@ -48,7 +47,7 @@ const DeadlineCountdown = ({ deadline }) => {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-700 animate-pulse">
         <Clock size={11} />
-        <span>Deadline Today!</span>
+        <span>Closes Today</span>
       </span>
     );
   }
@@ -57,7 +56,7 @@ const DeadlineCountdown = ({ deadline }) => {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
         <Clock size={11} />
-        <span>{diffDays} {diffDays === 1 ? 'day' : 'days'} left!</span>
+        <span>Closes in {diffDays} {diffDays === 1 ? 'day' : 'days'}</span>
       </span>
     );
   }
@@ -66,7 +65,7 @@ const DeadlineCountdown = ({ deadline }) => {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
         <Clock size={11} />
-        <span>{diffDays} days left</span>
+        <span>Closing Soon ({diffDays}d)</span>
       </span>
     );
   }
@@ -74,7 +73,7 @@ const DeadlineCountdown = ({ deadline }) => {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
       <Clock size={11} />
-      <span>{diffDays} days left</span>
+      <span>Closes in {diffDays} days</span>
     </span>
   );
 };

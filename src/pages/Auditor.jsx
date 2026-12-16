@@ -6,12 +6,14 @@ import {
   BookOpen, FileUp, X, ExternalLink, RefreshCw, ChevronRight,
   Copy, Download, Layout, ZoomIn, ZoomOut, FileSpreadsheet, FolderPlus, Loader2, CheckCircle, Quote, Share2,
   Paperclip, Folder, AlertCircle, Lock, Mic, Sparkles, Pencil, FileText, ThumbsUp, ThumbsDown, Image as ImageIcon, Clock,
-  Calculator, ShieldCheck, Award
+  Calculator, ShieldCheck, Award, AlertTriangle, Zap, PenTool, Building2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '../supabaseClient';
 import { BASE_URL, notifyCreditsUpdated } from '../utils/api';
+import { deriveCleanShareTitle } from '../utils/shareUtils';
 import { getOrCreateDeviceId } from '../utils/deviceSync';
+import { trackEvent } from '../utils/analytics';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import SEOHead from '../components/SEOHead';
@@ -22,12 +24,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
-import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, WidthType } from 'docx';
 import { VisualDispatcher } from '../components/uve/VisualDispatcher';
 import { MermaidDiagram } from '../components/MermaidDiagram';
+import ShareToLabModal from '../components/ShareToLabModal';
 import ChatInput from '../components/ChatInput';
 import { ShareModal } from '../components/ShareModal';
 import { StatsAdvisorModal } from '../components/tools/StatsAdvisorModal';
@@ -35,6 +34,9 @@ import { AIDisclosureModal } from '../components/tools/AIDisclosureModal';
 import { ScientificPitchModal } from '../components/tools/ScientificPitchModal';
 import { 
   downloadFile, 
+  copyFormattedCitation,
+  getPreferredCitationStyle,
+  getCitationStyleLabel,
   generateBibTeX, 
   generateRIS, 
   generateAPABibliographyText, 
@@ -66,6 +68,146 @@ const MemoizedVisualDispatcher = React.memo(({ payload, sessionKey, onSourceClic
   return prevProps.sessionKey === nextProps.sessionKey && 
          JSON.stringify(prevProps.payload) === JSON.stringify(nextProps.payload);
 });
+
+const WORKFLOW_MODES = [
+  {
+    id: 'research',
+    label: 'Research Agent',
+    shortLabel: 'Research Agent',
+    subtitle: 'Guided AI mentor: refine your angle for free → shortlist papers → evidence review',
+    badge: 'Guided Mentor',
+  },
+  {
+    id: 'quick',
+    label: 'Quick Lit Review',
+    shortLabel: 'Quick Lit Review',
+    subtitle: 'Fast citation-backed synthesis when you already have a specific question',
+  },
+  {
+    id: 'systematic',
+    label: 'Systematic Review',
+    shortLabel: 'Systematic Review',
+    subtitle: 'Structured multi-paper comparison matrix & research gap mapping',
+  },
+  {
+    id: 'chat',
+    label: 'Chat with PDFs',
+    shortLabel: 'Chat with PDFs',
+    subtitle: 'Deep Q&A across uploaded PDFs (up to 25 MB) & Saved Papers',
+  },
+];
+
+const getFieldAwareStarters = (academicField = '') => {
+  const cleanField = (academicField || '').trim();
+  const f = cleanField.toLowerCase();
+  if (/comp|cs|soft|ai|machine|data|cyber|tech|it\b|robot/.test(f)) {
+    return [
+      { tag: 'Computer Science · AI', prompt: 'Compare hallucination mitigation strategies in retrieval-augmented generation (RAG) systems for high-stakes enterprise tasks.' },
+      { tag: 'Software Engineering · Systems', prompt: 'Evaluate benchmark metrics, latency tradeoffs, and privacy constraints of on-device vs cloud LLM deployment.' },
+    ];
+  }
+  if (/bus|econ|fin|market|manag|acct|commerce|mba/.test(f)) {
+    return [
+      { tag: 'Business · Strategy', prompt: 'Synthesize empirical evidence on AI adoption outcomes and productivity gains across small and medium enterprises (SMEs).' },
+      { tag: 'Economics · Finance', prompt: 'Compare methodological approaches for measuring supply-chain resilience and inflation pass-through in emerging markets.' },
+    ];
+  }
+  if (/eng|mech|civil|elec|energy|chem|mater/.test(f)) {
+    return [
+      { tag: 'Engineering · Energy', prompt: 'Compare lifecycle cost, thermal stability, and degradation mechanisms in grid-scale lithium-iron-phosphate vs sodium-ion storage.' },
+      { tag: 'Civil · Sustainability', prompt: 'Review machine-learning methods for structural health monitoring and predictive maintenance in aging infrastructure.' },
+    ];
+  }
+  if (/soc|psych|edu|pol|law|human|hist|phil|ling|art/.test(f)) {
+    return [
+      { tag: 'Education · Social Sciences', prompt: 'Synthesize randomized and quasi-experimental studies on generative AI tutoring tools and student critical-thinking retention.' },
+      { tag: 'Policy · Humanities', prompt: 'Compare regulatory governance frameworks for algorithmic transparency and accountability across major jurisdictions.' },
+    ];
+  }
+  if (/med|bio|health|clinic|pharma|neuro|genet|life|dent/.test(f)) {
+    return [
+      { tag: 'Biomedical · Clinical', prompt: 'Evaluate randomized clinical evidence comparing biomarker-guided therapy vs standard care in treatment-resistant cohorts.' },
+      { tag: 'Life Sciences · Diagnostics', prompt: 'Compare sensitivity, specificity, and external validation across multimodal diagnostic screening models.' },
+    ];
+  }
+  // Dynamically adapt to custom "Other" disciplines entered during onboarding
+  if (cleanField && !['other', 'general', 'general research', 'general academic research'].includes(f)) {
+    return [
+      { tag: `${cleanField} · Methodologies`, prompt: `Compare leading research methodologies, evaluation frameworks, and empirical findings in recent ${cleanField} studies.` },
+      { tag: `${cleanField} · Research Gaps`, prompt: `Identify key contradictions, evidence limitations, and underexplored research gaps in ${cleanField} from 2021–2026.` },
+    ];
+  }
+  return [
+    { tag: 'Interdisciplinary · Methodology', prompt: 'Compare experimental and quasi-experimental research designs, sample size justifications, and common validity threats in recent studies.' },
+    { tag: 'Literature Review · Research Gaps', prompt: 'Identify key contradictions, dataset limitations, and underexplored methodological gaps across peer-reviewed literature from 2021–2026.' },
+  ];
+};
+
+const cleanInlineLatexToUnicode = (text = '') => {
+  return String(text)
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, eq) => eq.trim())
+    .replace(/\$([^$\n]+?)\$/g, (_, eq) => eq.trim())
+    .replace(/\\alpha/g, 'α')
+    .replace(/\\beta/g, 'β')
+    .replace(/\\gamma/g, 'γ')
+    .replace(/\\delta/g, 'δ')
+    .replace(/\\mu/g, 'μ')
+    .replace(/\\sigma/g, 'σ')
+    .replace(/\\pm/g, '±')
+    .replace(/\\times/g, '×')
+    .replace(/\\leq?/g, '≤')
+    .replace(/\\geq?/g, '≥')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\rightarrow|\\to/g, '→')
+    .replace(/\\approx/g, '≈');
+};
+
+const buildDocxFormattedRuns = (rawText = '', forceBold = false) => {
+  const cleaned = cleanInlineLatexToUnicode(
+    String(rawText)
+      .replace(/\[(\d+):\s*"([^"]+)"\]/g, '[$1]')
+      .replace(/<br\s*\/?>/gi, ' ')
+  );
+  const tokens = cleaned.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).filter(Boolean);
+  if (tokens.length === 0) return [new TextRun({ text: '', bold: forceBold })];
+  return tokens.map((tok) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return new TextRun({ text: tok.slice(2, -2), bold: true });
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+      return new TextRun({ text: tok.slice(1, -1), italics: true, bold: forceBold });
+    }
+    return new TextRun({ text: tok, bold: forceBold });
+  });
+};
+
+const formatPaperIdentifier = (paper) => {
+  if (!paper) return '—';
+  const pmid = String(paper.pmid || '').trim();
+  const doi = String(paper.doi || paper.full_metadata?.doi || '').trim();
+  const source = String(paper.source || paper.full_metadata?.source || '').toLowerCase();
+  const url = String(paper.url || paper.full_metadata?.url || '').toLowerCase();
+
+  if (source === 'user_attachment' || String(paper.id || '').startsWith('att_')) {
+    return 'Uploaded PDF';
+  }
+  if (source === 'arxiv' || /^\d{4}\.\d{4,5}(v\d+)?$/.test(pmid) || url.includes('arxiv.org/')) {
+    return `arXiv ID: ${pmid || doi || 'Preprint'}`;
+  }
+  if (doi) {
+    return `DOI: ${doi}`;
+  }
+  if (source === 'ncbi' || source === 'pubmed' || /^\d{6,9}$/.test(pmid)) {
+    return `PMID: ${pmid}`;
+  }
+  if (pmid.startsWith('W') || source === 'openalex') {
+    return `OpenAlex ID: ${pmid}`;
+  }
+  if (pmid) {
+    return `Paper ID: ${pmid}`;
+  }
+  return '—';
+};
 
 const getFormattedTimestamp = () => {
   const now = new Date();
@@ -206,7 +348,9 @@ const AuditorChatMessage = React.memo(({
   onDownloadMarkdown,
   onExportExcel,
   showRightPane,
-  onToggleRightPane
+  onToggleRightPane,
+  onOpenWritingStudio,
+  onShareToLab
 }) => {
   const currentText = msg.content || '';
 
@@ -382,6 +526,23 @@ const AuditorChatMessage = React.memo(({
                   min-width: 800px !important;
                 }
               `}</style>
+
+              {/* Retraction Warning Alert (Real Crossref Retraction Watch Check) */}
+              {msg.role === 'assistant' && msg.retractions && Object.keys(msg.retractions).length > 0 && (
+                <div className="mb-4 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-800 not-prose">
+                  <AlertTriangle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="font-extrabold uppercase tracking-wider block text-[10px] text-red-700">
+                      Academic Integrity Alert — Retracted / Concern Notice Detected
+                    </span>
+                    {Object.entries(msg.retractions).map(([doi, info]) => (
+                      <p key={doi} className="font-medium leading-snug">
+                        DOI <span className="font-mono font-bold">{doi}</span>: {info.warning || 'Officially flagged in publisher metadata.'}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* AI Reasoning Console (Streaming CoT) */}
               {msg.rawThoughts && (
@@ -560,6 +721,52 @@ const AuditorChatMessage = React.memo(({
                 )}
               </div>
 
+              {msg.role === 'assistant' && !msg.isStreaming && msg.claimsAudit && msg.claimsAudit.total_claims > 0 && (
+                <details className="mt-4 pt-3 border-t border-slate-100 group not-prose">
+                  <summary className="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 transition-colors">
+                    <span className="flex items-center gap-2 font-bold text-slate-700">
+                      <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                      Source Verification ({msg.claimsAudit.grounding_rate}% grounded)
+                    </span>
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Verified: {msg.claimsAudit.verified_count}
+                      </span>
+                      {msg.claimsAudit.partial_count > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          Paraphrased: {msg.claimsAudit.partial_count}
+                        </span>
+                      )}
+                      {msg.claimsAudit.unverified_count > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          Unverified: {msg.claimsAudit.unverified_count}
+                        </span>
+                      )}
+                      <ChevronDown size={13} className="text-slate-400 group-open:rotate-180 transition-transform" />
+                    </div>
+                  </summary>
+                  <div className="mt-2.5 space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {(msg.claimsAudit.claims || []).map((cl, cIdx) => (
+                      <div key={cIdx} className="p-2.5 rounded-lg bg-slate-50/70 border border-slate-200/60 text-[11px] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold text-slate-500">Source [{cl.source_id}]</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                            cl.status === 'verified'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : cl.status === 'partial'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                          }`}>
+                            {cl.status === 'verified' ? 'Verified' : cl.status === 'partial' ? 'Paraphrased' : 'Needs Check'}
+                          </span>
+                        </div>
+                        <p className="text-slate-700 font-medium leading-snug">{cl.claim}</p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
               {relevanceEntries.length > 0 && (
                 <div className="mt-6 pt-5 border-t border-slate-100/85">
                   <div className="flex items-center gap-2 mb-4">
@@ -612,8 +819,8 @@ const AuditorChatMessage = React.memo(({
             </div>
           )}
 
-          {/* Response Utility Hub */}
-          {msg.role === 'assistant' && (
+          {/* Response Utility Hub (only on real synthesis / Q&A answers, never on temporary status or system notices) */}
+          {msg.role === 'assistant' && !msg.isSystemNotice && !msg.isMentorCoach && !msg.isStreaming && (
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-4 pt-3 border-t border-slate-100/60 text-slate-500">
               {msg.thinkingTime && (
                 <div className="text-xs font-medium text-slate-500 bg-slate-50 px-2 py-1 rounded-md mr-auto flex items-center gap-1.5 border border-slate-200 shadow-sm font-mono">
@@ -680,6 +887,28 @@ const AuditorChatMessage = React.memo(({
                   <span className="hidden md:inline">Export Excel</span>
                 </button>
               )}
+              {onOpenWritingStudio && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWritingStudio(msg.content)}
+                  title="Check AI phrasing patterns, originality & polish prose (0 credits)"
+                  className="flex items-center justify-center gap-1.5 p-2.5 sm:px-3 sm:py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200/90 hover:border-blue-300 text-[#315CFF] rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0"
+                >
+                  <PenTool size={15} className="shrink-0" />
+                  <span className="hidden sm:inline">Check &amp; Polish Writing</span>
+                </button>
+              )}
+              {onShareToLab && (
+                <button
+                  type="button"
+                  onClick={() => onShareToLab(msg.content)}
+                  title="Share this report with your Research Lab team"
+                  className="flex items-center justify-center gap-1.5 p-2.5 sm:px-3 sm:py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200/90 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0"
+                >
+                  <Building2 size={15} className="shrink-0 text-[#315CFF]" />
+                  <span className="hidden md:inline">Share to Lab</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -692,6 +921,8 @@ const AuditorChatMessage = React.memo(({
     prevProps.msg.isStreaming === nextProps.msg.isStreaming &&
     prevProps.msg.rawThoughts === nextProps.msg.rawThoughts &&
     prevProps.msg.thinkingTime === nextProps.msg.thinkingTime &&
+    prevProps.msg.claimsAudit === nextProps.msg.claimsAudit &&
+    prevProps.msg.retractions === nextProps.msg.retractions &&
     prevProps.isAnalyzing === nextProps.isAnalyzing &&
     prevProps.isEditing === nextProps.isEditing &&
     prevProps.showRightPane === nextProps.showRightPane &&
@@ -858,6 +1089,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error(`File "${file.name}" exceeds maximum 25 MB size limit (${(file.size / (1024 * 1024)).toFixed(1)} MB).`);
+      e.target.value = '';
+      return;
+    }
+
     setUploadingPdf(true);
     setUploadProgress(20);
 
@@ -886,26 +1123,51 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       setUploadProgress(90);
 
       if (!res.ok) {
-        throw new Error('Failed to upload and parse PDF');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Failed to upload and parse PDF');
       }
 
       const data = await res.json();
       setUploadProgress(100);
       toast.success(data.message || `Uploaded ${file.name}`);
 
+      setActiveAttachment({
+        id: data.attachment_id,
+        name: file.name,
+        pages: data.pages_parsed || 1
+      });
+
       setAttachedFiles(prev => [
-        ...prev.filter(f => f.name !== file.name),
+        ...prev.filter(f => f.name !== file.name && f.id !== data.attachment_id),
         {
           id: data.attachment_id,
           name: file.name,
-          pages: data.pages_parsed,
+          pages: data.pages_parsed || 1,
           chunks: data.chunks_indexed,
           status: data.vector_status
         }
       ]);
+
+      const extractedAbstract = data.abstract || data.full_text_preview || `Attached research document "${file.name}" (${data.pages_parsed || 1} pages).`;
+      const newPdfPaper = {
+        id: data.attachment_id || `att_${Date.now()}`,
+        title: `[Uploaded PDF] ${file.name}`,
+        abstract: extractedAbstract,
+        full_text: data.full_text_preview || extractedAbstract,
+        authors: ['Uploaded Document'],
+        journal_quartile: 'Uploaded PDF',
+        source: 'user_attachment',
+        doi: '',
+        url: ''
+      };
+      setActivePapers(prev => [newPdfPaper, ...prev.filter(p => p.id !== newPdfPaper.id)]);
+      if (mentorStage === 'shortlist') {
+        setShortlistPapers(prev => [newPdfPaper, ...prev.filter(p => p.id !== newPdfPaper.id)]);
+      }
+      setShowRightPane(true);
     } catch (err) {
       console.error('PDF Upload Error:', err);
-      toast.error('Failed to parse and vectorize PDF');
+      toast.error(err.message || 'Failed to parse and vectorize PDF');
     } finally {
       setTimeout(() => setUploadingPdf(false), 400);
       e.target.value = '';
@@ -924,13 +1186,24 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     isRequesting.current = false;
     setIsAnalyzing(false);
     setSearchStatus('');
+    setLiveProgressStep(null);
     if (thinkingIntervalRef.current) {
       clearInterval(thinkingIntervalRef.current);
       thinkingIntervalRef.current = null;
     }
     setMessages(prev => prev.map(m => m.isStreaming ? { ...m, isStreaming: false } : m));
-    toast.info('AI generation stopped by user. No additional tokens deducted.');
+    toast.info('Generation stopped by user.');
   };
+  const [mentorStage, setMentorStage] = useState('idle');
+  const [mentorTurns, setMentorTurns] = useState(0);
+  const [mentorYearRange, setMentorYearRange] = useState('2021-2026');
+  const [isCoaching, setIsCoaching] = useState(false);
+  const [shortlistPapers, setShortlistPapers] = useState([]);
+  const [shortlistQuery, setShortlistQuery] = useState('');
+  const [shortlistRetractions, setShortlistRetractions] = useState({});
+  const [isFetchingShortlist, setIsFetchingShortlist] = useState(false);
+  const [liveProgressStep, setLiveProgressStep] = useState(null);
+  const [labSharePayload, setLabSharePayload] = useState(null);
   const [chatInitiated, setChatInitiated] = useState(() => sessionStorage.getItem('auditor_chatInitiated') === 'true');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [thinkingTime, setThinkingTime] = useState(0);
@@ -1258,42 +1531,49 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
     metaEl.style.paddingBottom = '12px';
     
-    const authorName = user?.email || 'ScholarHub Researcher';
-    const currentDate = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    const escapeHtml = (str = '') =>
+      String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    const authorName = escapeHtml(profile?.full_name || user?.user_metadata?.full_name || 'ScholarHub Researcher');
+    const currentDate = escapeHtml(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }));
     metaEl.innerHTML = `<strong>Author:</strong> ${authorName} &nbsp;|&nbsp; <strong>Date:</strong> ${currentDate} &nbsp;|&nbsp; <strong>Sources:</strong> ${activePapers.length} Papers`;
     container.appendChild(metaEl);
 
-    // Table of Contents (TOC)
-    const tocBox = document.createElement('div');
-    tocBox.className = 'export-section';
-    tocBox.style.border = '1px solid #e2e8f0';
-
-    tocBox.style.backgroundColor = '#f8fafc';
-
-    tocBox.style.padding = '15px 20px';
-
-    tocBox.style.borderRadius = '8px';
-
-    tocBox.style.marginBottom = '30px';
-
-    tocBox.style.fontSize = '10pt';
-    
-    tocBox.innerHTML = `
-      <div style="font-weight: bold; font-size: 11pt; margin-bottom: 8px; text-transform: uppercase; tracking-wider: 1px; color: #1e293b;">Table of Contents</div>
-      <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span>I. Visual Analysis & Flow Diagrams</span><span style="color: #64748b;">Page 1</span></div>
-      <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span>II. Evidence Table (Comparison Matrix)</span><span style="color: #64748b;">Page 1</span></div>
-      <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span>III. Synthesis Narrative</span><span style="color: #64748b;">Page 2</span></div>
-      <div style="display: flex; justify-content: space-between;"><span>IV. Academic References</span><span style="color: #64748b;">Page 3</span></div>
-    `;
-    container.appendChild(tocBox);
-
-    // Query assistant chat bubbles from chat lane
+    // Query assistant chat bubbles from chat lane before generating outline
     const assistantBubbles = document.querySelectorAll('#auditor-chat-lane .prose');
     const lastBubble = assistantBubbles[assistantBubbles.length - 1];
 
     if (!lastBubble) {
       toast.error('No audit content found to export. Please start an audit first.');
       return null;
+    }
+
+    // Dynamic Report Outline (lists actual headings present — zero fabricated page numbers)
+    const detectedHeadings = Array.from(lastBubble.querySelectorAll('h2, h3'))
+      .map(el => el.innerText?.trim())
+      .filter(Boolean);
+    const hasVisuals = lastBubble.querySelectorAll('.not-prose canvas, .not-prose svg').length > 0;
+    const outlineItems = [];
+    if (hasVisuals) outlineItems.push('Visual Analysis & Process Diagrams');
+    detectedHeadings.slice(0, 6).forEach(h => outlineItems.push(h));
+    if (activePapers.length > 0) outlineItems.push(`Academic References (${activePapers.length} Sources)`);
+
+    if (outlineItems.length > 0) {
+      const tocBox = document.createElement('div');
+      tocBox.className = 'export-section';
+      tocBox.style.border = '1px solid #e2e8f0';
+      tocBox.style.backgroundColor = '#f8fafc';
+      tocBox.style.padding = '15px 20px';
+      tocBox.style.borderRadius = '8px';
+      tocBox.style.marginBottom = '30px';
+      tocBox.style.fontSize = '10pt';
+      tocBox.innerHTML = `<div style="font-weight: bold; font-size: 11pt; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; color: #1e293b;">Report Outline</div>` +
+        outlineItems.map((item, idx) => `<div style="margin-bottom: 4px; color: #334155;">${idx + 1}. ${item.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`).join('');
+      container.appendChild(tocBox);
     }
 
     // Task 2: Visual Artifact Capture (Canvas / ECharts / ReactFlow / Mermaid SVG to Static PNG)
@@ -1534,12 +1814,18 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           if (paper.authors) {
             authors = typeof paper.authors === 'string' ? paper.authors : (Array.isArray(paper.authors) ? paper.authors.join(', ') : 'Unknown Authors');
           }
-          const year = paper.journal_year ? `(${paper.journal_year})` : '';
+          const pubYearVal = paper.year || paper.journal_year || paper.full_metadata?.year || '';
+          const year = pubYearVal ? `(${pubYearVal})` : '';
           const title = paper.title || 'Untitled';
           const journal = paper.journal || '';
-          const doi = paper.doi ? `DOI: https://doi.org/${paper.doi}` : '';
+          const safeAuthors = escapeHtml(authors);
+          const safeYear = escapeHtml(year);
+          const safeTitle = escapeHtml(title);
+          const safeJournal = escapeHtml(journal);
+          const rawDoi = String(paper.doi || '').trim().replace(/^https?:\/\/doi\.org\//i, '');
+          const safeDoiHtml = rawDoi ? `DOI: ${escapeHtml(`https://doi.org/${encodeURI(rawDoi)}`)}` : '';
           
-          li.innerHTML = `<strong>${authors}</strong> ${year}. "${title}." <em>${journal}</em>. <span style="color: #312e81;">${doi}</span>`;
+          li.innerHTML = `<strong>${safeAuthors}</strong> ${safeYear}. "${safeTitle}." <em>${safeJournal}</em>. <span style="color: #312e81;">${safeDoiHtml}</span>`;
           refList.appendChild(li);
         });
 
@@ -1577,6 +1863,11 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           });
         })
       );
+
+      const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+        import('jspdf'),
+        import('html2canvas')
+      ]);
 
       const canvas = await html2canvas(element, {
         scale: 2,
@@ -1619,97 +1910,135 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
   const exportToWord = async () => {
     setIsExporting(true);
     try {
+      const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, WidthType, ShadingType } = await import('docx');
+      const authorDisplayName = profile?.full_name || user?.user_metadata?.full_name || 'ScholarHub Researcher';
+      const reportTitle = messages.find(m => m.role === 'user')?.content || latestHistorySession?.title || query || 'ScholarHub Academic Research Synthesis';
+
       const sectionChildren = [
         new Paragraph({
-          text: query ? `Research Report: ${query}` : 'ScholarHub Academic Research Synthesis',
+          text: reportTitle.startsWith('Research Report:') ? reportTitle : `Research Report: ${reportTitle}`,
           heading: HeadingLevel.HEADING_1,
-          spacing: { after: 200 },
+          spacing: { after: 180 },
         }),
         new Paragraph({
           children: [
-            new TextRun({ text: `Prepared By: ${user?.email || 'ScholarHub Researcher'} | Date: ${new Date().toLocaleDateString()} | Source Count: ${activePapers.length} papers`, italics: true }),
+            new TextRun({ text: `Prepared By: ${authorDisplayName}  |  Date: ${new Date().toLocaleDateString()}  |  Sources: ${activePapers.length} papers`, italics: true }),
           ],
-          spacing: { after: 400 },
+          spacing: { after: 360 },
         }),
       ];
 
-      const lastAssistantMessage = [...messages].reverse().find(m => m.role === 'assistant');
-      
+      const lastAssistantMessage = [...messages].reverse().find(m => m.role === 'assistant' && !m.isMentorCoach);
+
       if (lastAssistantMessage) {
-        let cleanContent = lastAssistantMessage.content;
-        cleanContent = cleanContent.replace(/```mermaid[\s\S]*?```/g, '');
+        let cleanContent = String(lastAssistantMessage.content || '');
+        cleanContent = cleanContent
+          .replace(/(?:^|\n)\s*(?:\[Relevance Map\]|###\s*Relevance Map|\*\*Relevance Map\*\*)[\s\S]*$/gi, '')
+          .replace(/(?:^|\n)\s*RELEVANCE[^\n]*/gi, '')
+          .replace(/---SUGGESTIONS---[\s\S]*$/gi, '')
+          .replace(/```mermaid[\s\S]*?```/g, '')
+          .replace(/```uve-json[\s\S]*?```/g, '')
+          .trim();
 
-        const paras = cleanContent.split('\n\n');
-        paras.forEach(pText => {
-          const trimmed = pText.trim();
-          if (!trimmed) return;
+        const rawLines = cleanContent.split(/\r?\n/);
+        let idx = 0;
 
-          if (trimmed.startsWith('###')) {
-            sectionChildren.push(
-              new Paragraph({
-                text: trimmed.replace('###', '').trim(),
-                heading: HeadingLevel.HEADING_3,
-                spacing: { before: 200, after: 100 },
-              })
-            );
-          } else if (trimmed.startsWith('##')) {
-            sectionChildren.push(
-              new Paragraph({
-                text: trimmed.replace('##', '').trim(),
-                heading: HeadingLevel.HEADING_2,
-                spacing: { before: 240, after: 120 },
-              })
-            );
-          } else if (trimmed.startsWith('|')) {
-            const tableRows = [
-              new TableRow({
-                children: [
-                  new TableCell({ children: [new Paragraph({ text: 'Paper ID', bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: 'Title', bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: 'Authors', bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: 'Journal / Year', bold: true })] }),
-                ],
-              }),
-            ];
-            
-            activePapers.forEach((paper, idx) => {
-              let auths = 'N/A';
-              if (paper.authors) {
-                auths = typeof paper.authors === 'string' ? paper.authors : (Array.isArray(paper.authors) ? paper.authors[0] : 'N/A');
-              }
-              tableRows.push(
-                new TableRow({
-                  children: [
-                    new TableCell({ children: [new Paragraph(`[${idx + 1}]`)] }),
-                    new TableCell({ children: [new Paragraph(paper.title || 'N/A')] }),
-                    new TableCell({ children: [new Paragraph(auths)] }),
-                    new TableCell({ children: [new Paragraph(`${paper.journal || ''} ${paper.journal_year ? `(${paper.journal_year})` : ''}`)] }),
-                  ],
+        while (idx < rawLines.length) {
+          const line = rawLines[idx].trim();
+          if (!line) {
+            idx++;
+            continue;
+          }
+
+          // Group contiguous Markdown table lines into real Word Tables
+          if (line.startsWith('|') && line.includes('|', 1)) {
+            const tableLines = [];
+            while (idx < rawLines.length && rawLines[idx].trim().startsWith('|')) {
+              tableLines.push(rawLines[idx].trim());
+              idx++;
+            }
+
+            const dataLines = tableLines.filter(l => !/^\|[\s:-]+\|/.test(l));
+            if (dataLines.length > 0) {
+              const colCount = dataLines[0].split('|').slice(1, -1).length || 1;
+              const colWidth = Math.floor(9000 / colCount);
+              const tableRows = dataLines.map((rowStr, rIdx) => {
+                const rawCells = rowStr.split('|').slice(1, -1).map(c => c.trim());
+                while (rawCells.length < colCount) rawCells.push('');
+                const isHeader = rIdx === 0;
+                return new TableRow({
+                  tableHeader: isHeader,
+                  children: rawCells.slice(0, colCount).map(cellText =>
+                    new TableCell({
+                      width: { size: colWidth, type: WidthType.DXA },
+                      shading: isHeader ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' } : undefined,
+                      children: [
+                        new Paragraph({
+                          children: buildDocxFormattedRuns(cellText, isHeader),
+                          spacing: { before: 60, after: 60 },
+                        })
+                      ],
+                    })
+                  ),
+                });
+              });
+
+              sectionChildren.push(
+                new Table({
+                  rows: tableRows,
+                  width: { size: 100, type: WidthType.PERCENTAGE },
                 })
               );
-            });
+              sectionChildren.push(new Paragraph({ text: '', spacing: { after: 140 } }));
+            }
+            continue;
+          }
 
+          if (line.startsWith('### ')) {
             sectionChildren.push(
-              new Table({
-                rows: tableRows,
-                width: { size: 100, type: WidthType.PERCENTAGE },
+              new Paragraph({
+                text: cleanInlineLatexToUnicode(line.replace(/^###\s+/, '').trim()),
+                heading: HeadingLevel.HEADING_3,
+                spacing: { before: 220, after: 100 },
+              })
+            );
+          } else if (line.startsWith('## ')) {
+            sectionChildren.push(
+              new Paragraph({
+                text: cleanInlineLatexToUnicode(line.replace(/^##\s+/, '').trim()),
+                heading: HeadingLevel.HEADING_2,
+                spacing: { before: 260, after: 120 },
+              })
+            );
+          } else if (line.startsWith('# ')) {
+            sectionChildren.push(
+              new Paragraph({
+                text: cleanInlineLatexToUnicode(line.replace(/^#\s+/, '').trim()),
+                heading: HeadingLevel.HEADING_1,
+                spacing: { before: 280, after: 120 },
+              })
+            );
+          } else if (/^[-*]\s+/.test(line)) {
+            sectionChildren.push(
+              new Paragraph({
+                children: [
+                  new TextRun({ text: '• ', bold: true }),
+                  ...buildDocxFormattedRuns(line.replace(/^[-*]\s+/, '')),
+                ],
+                indent: { left: 360 },
+                spacing: { after: 80 },
               })
             );
           } else {
-            const formattedText = trimmed
-              .replace(/\[(\d+):\s*"([^"]+)"\]/g, '[$1]')
-              .replace(/\[(\d+)\]/g, '[$1]');
-            
             sectionChildren.push(
               new Paragraph({
-                children: [
-                  new TextRun(formattedText),
-                ],
+                children: buildDocxFormattedRuns(line),
                 spacing: { after: 120 },
               })
             );
           }
-        });
+          idx++;
+        }
       }
 
       if (activePapers.length > 0) {
@@ -1717,7 +2046,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           new Paragraph({
             text: 'References',
             heading: HeadingLevel.HEADING_2,
-            spacing: { before: 300, after: 120 },
+            spacing: { before: 320, after: 120 },
           })
         );
 
@@ -1726,15 +2055,18 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           if (paper.authors) {
             authors = typeof paper.authors === 'string' ? paper.authors : (Array.isArray(paper.authors) ? paper.authors.join(', ') : 'Unknown Authors');
           }
+          const pubYear = paper.year || paper.journal_year || paper.full_metadata?.year || '';
+          const pubJournal = paper.journal || paper.full_metadata?.journal || '';
+          const pubDoi = paper.doi || paper.full_metadata?.doi || '';
           sectionChildren.push(
             new Paragraph({
               children: [
                 new TextRun({ text: `[${idx + 1}] `, bold: true }),
                 new TextRun(`${authors}. `),
-                new TextRun(paper.journal_year ? `(${paper.journal_year}). ` : ''),
+                new TextRun(pubYear ? `(${pubYear}). ` : ''),
                 new TextRun({ text: `"${paper.title || 'Untitled'}". `, bold: true }),
-                new TextRun({ text: paper.journal ? `${paper.journal}. ` : '', italic: true }),
-                new TextRun(paper.doi ? `DOI: ${paper.doi}` : ''),
+                new TextRun({ text: pubJournal ? `${pubJournal}. ` : '', italics: true }),
+                new TextRun(pubDoi ? `DOI: https://doi.org/${pubDoi}` : ''),
               ],
               spacing: { after: 100 },
             })
@@ -1755,7 +2087,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = query ? `${query.replace(/[^a-z0-9]/gi, '_')}_Manuscript.docx` : 'Research_Report.docx';
+      const safeFileBase = (reportTitle || 'Research_Report').slice(0, 45).replace(/[^a-z0-9]/gi, '_');
+      a.download = `${safeFileBase}_Manuscript.docx`;
       a.click();
       URL.revokeObjectURL(url);
       toast.success('Word document downloaded successfully!');
@@ -1803,10 +2136,10 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     return `${authors} (${year}). ${title}. ${journal}.`;
   };
 
-  const copyCitation = (paper) => {
-    const citation = formatCitation(paper);
-    navigator.clipboard.writeText(citation);
-    toast.success('Citation copied');
+  const copyCitation = async (paper) => {
+    const prefStyle = getPreferredCitationStyle();
+    await copyFormattedCitation(paper.full_metadata || paper, prefStyle);
+    toast.success(`Formatted ${getCitationStyleLabel(prefStyle)} citation copied!`);
   };
 
   const handleChatLaneWheel = (e) => {
@@ -1909,10 +2242,29 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       // Clean state to avoid reloading again if they refresh
       window.history.replaceState({}, document.title);
     } else if (location.state?.selectedPapers && location.state.selectedPapers.length >= 1) {
-      setActiveWorkflow('systematic');
+      const targetWf = location.state?.workflow === 'systematic' ? 'systematic' : 'chat';
+      setActiveWorkflow(targetWf);
       setActivePapers(location.state.selectedPapers);
       setMessages([]);
+      setChatInitiated(true);
+      setShowRightPane(true);
+      try {
+        sessionStorage.setItem('auditor_activeWorkflow', targetWf);
+        sessionStorage.setItem('auditor_activePapers', JSON.stringify(location.state.selectedPapers));
+        sessionStorage.setItem('auditor_chatInitiated', 'true');
+      } catch {}
+    } else if (location.state?.prefillQuery) {
+      try {
+        sessionStorage.removeItem('auditor_sessionId');
+        sessionStorage.removeItem('auditor_messages');
+        sessionStorage.removeItem('auditor_chatInitiated');
+      } catch {}
+      setSessionId(null);
+      setMessages([]);
       setChatInitiated(false);
+      setActiveWorkflow('research');
+      setQuery(location.state.prefillQuery);
+      window.history.replaceState({}, document.title);
     }
   }, [location.state]);
 
@@ -1942,9 +2294,126 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     }
   }, [sessionId, activeWorkflow, activePapers, chatInitiated, messages]);
 
+  // Handle Zero-Credit Deep Links from Weekly Digest Emails, Shared Reports & Collections
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || '');
+    const digestTitle = params.get('digest_title');
+    const resumeSessionId = params.get('resume_session');
+    const incomingPrompt = params.get('prompt');
+    const incomingCollection = params.get('collection');
+    if (!digestTitle && !resumeSessionId && !incomingCollection && !incomingPrompt) return;
+
+    if (incomingCollection && user?.id) {
+      let cancelledCol = false;
+      (async () => {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          const res = await fetch(`${BASE_URL}/api/public/collections/${encodeURIComponent(incomingCollection)}`, {
+            headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+          });
+          if (!res.ok || cancelledCol) return;
+          const colData = await res.json();
+          const papers = colData.papers || [];
+          if (!cancelledCol && papers.length > 0) {
+            setActivePapers(papers);
+            setShortlistPapers(papers);
+            setShowRightPane(true);
+            setChatInitiated(true);
+            setActiveWorkflow('chat');
+            if (incomingPrompt) setQuery(incomingPrompt);
+            window.history.replaceState({}, document.title, '/auditor');
+            toast.success(`Loaded ${papers.length} collection papers into Research Agent (0 credits).`);
+          }
+        } catch {
+          // ignore
+        }
+      })();
+      return () => { cancelledCol = true; };
+    }
+
+    if (digestTitle) {
+      const digestPaper = {
+        id: `digest_${Date.now()}`,
+        pmid: params.get('digest_doi') || `digest_${Date.now()}`,
+        title: digestTitle,
+        journal: params.get('digest_journal') || 'Peer-Reviewed Journal',
+        year: params.get('digest_year') || '',
+        doi: params.get('digest_doi') || '',
+        url: params.get('digest_url') || '',
+        source: params.get('digest_source') || 'digest',
+        abstract: '',
+      };
+      try {
+        sessionStorage.removeItem('auditor_sessionId');
+        sessionStorage.removeItem('auditor_messages');
+        sessionStorage.removeItem('auditor_autoTrigger');
+        sessionStorage.setItem('auditor_activePapers', JSON.stringify([digestPaper]));
+        sessionStorage.setItem('auditor_activeWorkflow', 'research');
+        sessionStorage.setItem('auditor_chatInitiated', 'true');
+      } catch {}
+      setSessionId(null);
+      setMessages([]);
+      setActiveWorkflow('research');
+      setShortlistQuery(digestTitle);
+      setShortlistPapers([digestPaper]);
+      setActivePapers([digestPaper]);
+      setMentorStage('shortlist');
+      setChatInitiated(true);
+      setShowRightPane(true);
+      window.history.replaceState({}, document.title, '/auditor');
+      toast.success('Paper loaded into your free shortlist (0 credits). Review or add papers before generating.');
+      return;
+    }
+
+    if (resumeSessionId && user?.id) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('audit_history')
+            .select('id, user_id, title, papers, chat_history, workflow, created_at, updated_at')
+            .eq('id', resumeSessionId)
+            .eq('user_id', user.id)
+            .maybeSingle();
+          if (cancelled || error || !data) return;
+          const targetWf = data.workflow || 'research';
+          setSessionId(data.id);
+          setQuery(incomingPrompt || '');
+          setActiveWorkflow(targetWf);
+          setActivePapers(data.papers || []);
+          setMessages(data.chat_history || []);
+          setChatInitiated(true);
+          try {
+            sessionStorage.setItem('auditor_sessionId', data.id);
+            sessionStorage.setItem('auditor_activeWorkflow', targetWf);
+            sessionStorage.setItem('auditor_activePapers', JSON.stringify(data.papers || []));
+            sessionStorage.setItem('auditor_chatInitiated', 'true');
+            sessionStorage.setItem('auditor_messages', JSON.stringify(data.chat_history || []));
+          } catch {}
+          window.history.replaceState({}, document.title, '/auditor');
+          toast.success('Session resumed (0 credits spent).');
+        } catch (err) {
+          console.error('Failed to resume session from reminder link:', err);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [location.search, user?.id]);
+
   // On Mount: Check Local Redis cache FIRST to load state immediately and skip DB blink
   useEffect(() => {
-    if (location.state?.reloadSession) return;
+    const params = new URLSearchParams(location.search || '');
+    if (
+      location.state?.reloadSession ||
+      location.state?.prefillQuery ||
+      location.state?.selectedPapers ||
+      sessionStorage.getItem('auditor_autoTrigger') ||
+      params.get('digest_title') ||
+      params.get('resume_session') ||
+      params.get('collection')
+    ) return;
 
     const currentSessionId = sessionId || sessionStorage.getItem('auditor_sessionId');
     if (currentSessionId) {
@@ -2061,7 +2530,14 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         else finalSource = 'ncbi';
       }
 
-      const finalUrl = selectedDetailPaper.redirection_url || selectedDetailPaper.url || `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
+      const fallbackExternal = finalSource === 'arxiv' && pmid
+        ? `https://arxiv.org/abs/${pmid}`
+        : selectedDetailPaper.doi
+          ? `https://doi.org/${selectedDetailPaper.doi}`
+          : (finalSource === 'ncbi' || finalSource === 'pubmed' || /^\d{6,9}$/.test(pmid))
+            ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`
+            : '';
+      const finalUrl = selectedDetailPaper.redirection_url || selectedDetailPaper.url || fallbackExternal;
       const insertData = {
         user_id: user?.id,
         pmid,
@@ -2092,8 +2568,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
   const handlePdfUpload = async (file) => {
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error(`File "${file.name}" exceeds maximum 5 MB size limit (${(file.size / (1024*1024)).toFixed(1)} MB). Please select a smaller file.`);
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error(`File "${file.name}" exceeds maximum 25 MB size limit (${(file.size / (1024*1024)).toFixed(1)} MB). Please select a smaller file.`);
       return;
     }
 
@@ -2185,6 +2661,17 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         pages: data.pages_parsed || 1
       });
 
+      setAttachedFiles(prev => [
+        ...prev.filter(f => f.name !== file.name && f.id !== data.attachment_id),
+        {
+          id: data.attachment_id,
+          name: file.name,
+          pages: data.pages_parsed || 1,
+          chunks: data.chunks_indexed,
+          status: data.vector_status
+        }
+      ]);
+
       const extractedAbstract = data.abstract || data.full_text_preview || `Attached research document "${file.name}" (${data.pages_parsed || 1} pages).`;
 
       const newPaper = {
@@ -2208,6 +2695,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         ...prev,
         {
           role: 'assistant',
+          isSystemNotice: true,
           content: `📄 **Attached Document:** ${file.name}\n\n- **Pages:** ${data.pages_parsed || 1}\n\n**Document Content Overview:**\n${previewSnippet}\n\nYou can now ask questions or request comparative analysis combining this document with external literature.`,
           timestamp: getFormattedTimestamp()
         }
@@ -2275,14 +2763,15 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     };
   }, [isAnalyzing, researchEffort]);
 
-  const executeAudit = async (finalQuery, explicitPapers = null, targetWorkflow = null) => {
+  const executeAudit = async (finalQuery, explicitPapers = null, targetWorkflow = null, skipSearch = false, forceFreshSearch = false) => {
     if (isRequestInFlight.current || activeRequestController.current || isRequesting.current) return;
     isRequestInFlight.current = true;
     isRequesting.current = true;
-    
+
     sessionStorage.setItem('is_pending_analysis', 'true');
     sessionStorage.setItem('pending_query', finalQuery);
     setIsAnalyzing(true);
+    setLiveProgressStep({ step: 1, message: 'Reading full abstracts & relevant passages from your sources...' });
     setChatInitiated(true);
     isUserScrolledUpRef.current = false;
     setShowScrollBottomBtn(false);
@@ -2296,19 +2785,18 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
     const currentWorkflow = targetWorkflow || activeWorkflow;
 
-    // 1. If in Research Agent mode and this is the initial submit, or no papers are loaded in workspace, or explicitly told to 'search again'
+    // 1. Auto-fetch papers if forced fresh search, initial fast-track submit, zero papers (and no PDFs attached), or 'search again'
     const shouldSearchAgain = finalQuery.toLowerCase().includes('search again');
     const hasNoPriorUserMessages = !conversation.some(m => m.role === 'user');
     const isResearchInitial = (currentWorkflow === 'research' && hasNoPriorUserMessages);
-    const hasZeroPapers = !papersToUse || papersToUse.length === 0;
+    const hasZeroPapers = (!papersToUse || papersToUse.length === 0) && attachedFiles.length === 0;
 
-    if (isResearchInitial || hasZeroPapers || shouldSearchAgain) {
+    if (!skipSearch && (forceFreshSearch || isResearchInitial || hasZeroPapers || shouldSearchAgain)) {
       setSearchStatus('searching');
-      setCognitiveStep('Analyzing Research Intent & Primary Entity...');
+      setLiveProgressStep({ step: 1, message: 'Searching peer-reviewed databases for relevant papers...' });
 
-      // Update greeting message showing active search intent
       conversation.push({ role: 'user', content: finalQuery, timestamp });
-      
+
       const firstUserMsg = conversation.find(m => m.role === 'user');
       let searchKeyword = finalQuery;
       if (shouldSearchAgain) {
@@ -2319,12 +2807,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         }
       }
 
-      conversation.push({
-        role: 'assistant',
-        content: shouldSearchAgain 
-          ? `Re-initiating database search for: "${searchKeyword}"...` 
-          : `I'll search for foundational papers on ${finalQuery}, then pull the most relevant ones into a paper table.`
-      });
+      // Update messages with ONLY the user message; search progress lives cleanly inside the temporary progress card (never persisted as a chat bubble)
       setMessages(conversation);
       setQuery('');
 
@@ -2332,21 +2815,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
         const deviceId = getOrCreateDeviceId();
 
-        const words = searchKeyword.trim().split(/\s+/);
-        const isLong = words.length > 5;
-        
-        const checkPotentialTypos = (text) => {
-          const textWords = text.toLowerCase().match(/[a-z]+/g) || [];
-          const hasRepeatedLetters = /([a-z])\1\1/i.test(text);
-          if (hasRepeatedLetters) return true;
-          for (const w of textWords) {
-            if (w.length > 4 && !/[aeiouy]/.test(w)) return true;
-          }
-          return false;
-        };
-
-        // Query unified search API (which aggregates NCBI, arXiv, Europe PMC, OpenAlex, and Crossref in parallel)
-        const fetchUrl = `${BASE_URL}/api/search?portal=geb&keyword=${encodeURIComponent(searchKeyword)}&limit=10`;
+        // Query unified fast free search endpoint (0 Zaps, universal across all fields)
+        const fetchUrl = `${BASE_URL}/api/search?portal=universal&keyword=${encodeURIComponent(searchKeyword)}&limit=10&fast=true`;
         const fetchHeaders = { 'Content-Type': 'application/json' };
         if (sessionToken) {
           fetchHeaders['Authorization'] = `Bearer ${sessionToken}`;
@@ -2432,21 +2902,32 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         if (fetchedPapers.length === 0) {
           setMessages(prev => [
             ...prev.filter(m => !m.content?.includes('Resuming analysis for:')),
-            { role: 'assistant', content: "Database-এ আপনার প্রম্পট/কোয়েরি অনুযায়ী কোনো প্রাসঙ্গিক তথ্য বা গবেষণা পেপার পাওয়া যায়নি। দয়া করে ভিন্ন বা কিছুটা সুনির্দিষ্ট কি-ওয়ার্ড দিয়ে চেষ্টা করুন।" }
+            {
+              role: 'assistant',
+              isSystemNotice: true,
+              content: `No matching peer-reviewed papers were found for **"${searchKeyword}"**. Try broadening your keywords or using shorter core concepts.`
+            }
           ]);
+          if (currentWorkflow === 'research') setMentorStage('coaching');
           isRequestInFlight.current = false;
           isRequesting.current = false;
           setIsAnalyzing(false);
+          setLiveProgressStep(null);
           setSearchStatus('');
           sessionStorage.removeItem('is_pending_analysis');
           sessionStorage.removeItem('pending_query');
           return;
         }
 
-        papersToUse = fetchedPapers;
-        setActivePapers(fetchedPapers);
+        const uploadedDocs = activePapers.filter(p => p.source === 'user_attachment' || String(p.id || '').startsWith('att_'));
+        const freshCombined = [...uploadedDocs, ...fetchedPapers];
+        papersToUse = freshCombined;
+        setActivePapers(freshCombined);
+        try {
+          sessionStorage.setItem('auditor_activePapers', JSON.stringify(freshCombined));
+        } catch (_) {}
         setShowRightPane(true);
-        toast.success(`Fetched ${fetchedPapers.length} papers for context.`);
+        toast.success(`Fetched ${fetchedPapers.length} fresh papers for context.`);
       } catch (err) {
         console.error('Dynamic search failed:', err);
         const userMsg = err.message?.includes('Failed to fetch') || err.message?.includes('fetch')
@@ -2458,10 +2939,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           ...prev,
           {
             role: 'assistant',
+            isSystemNotice: true,
             content: `⚠️ **Search Connection Interrupted**\n\n${userMsg}\n\nPlease click below to re-initiate your query when ready.`,
             suggestions: [`🔍 Retry search for: "${searchKeyword}"`]
           }
         ]);
+        if (currentWorkflow === 'research') setMentorStage('coaching');
 
         isRequestInFlight.current = false;
         isRequesting.current = false;
@@ -2498,6 +2981,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         }
         conversation.push({
           role: 'assistant',
+          isSystemNotice: true,
           content: greeting,
           suggestions: greetingSuggestions
         });
@@ -2528,7 +3012,10 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       
       let sources = art.sources || meta.sources || [art.source || 'unknown'];
       if (Array.isArray(sources)) {
-        sources = sources.filter(Boolean).join(', ');
+        sources = sources
+          .map((s) => (typeof s === 'string' ? s : (s?.name || s?.key || '')))
+          .filter(Boolean)
+          .join(', ');
       }
       const url = art.url || meta.url || 'Not Available';
 
@@ -2553,7 +3040,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
     const papersMetadata = papersToUse.map((art, index) => {
       const qRank = getQPriority(art.journal_quartile || art.quartile);
-      const absText = art.abstract || '';
+      const absText = art.abstract || art.full_metadata?.abstract || '';
       return {
         index,
         qRank,
@@ -2579,13 +3066,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     const uniqueTargetIndices = Array.from(new Set(targetIndices));
 
     const totalMetadataLength = papersMetadata.reduce((acc, p) => acc + p.metadataLength, 0);
-    let maxBudget = 15000 - (messages.length * 500); // 15,000-character budget as specified
-    if (messages.length > 0) {
-      maxBudget = 4000;
-    } else if (maxBudget < 5000) {
-      maxBudget = 5000;
-    }
-    let remainingAbstractBudget = maxBudget - totalMetadataLength; 
+    let maxBudget = messages.length > 0 ? 30000 : 45000;
+    let remainingAbstractBudget = maxBudget - totalMetadataLength;
     if (remainingAbstractBudget < 0) remainingAbstractBudget = 0;
 
     // First allocate full abstracts to deep-dive targets (uniqueTargetIndices)
@@ -2644,7 +3126,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
       // Determine audit mode based on workflow and user query
       let auditMode = 'research_synthesis';
-      if (currentWorkflow === 'report') {
+      if (currentWorkflow === 'quick') {
+        auditMode = 'summary';
+      } else if (currentWorkflow === 'report') {
         auditMode = 'report';
       } else if (currentWorkflow === 'systematic') {
         auditMode = 'systematic';
@@ -2686,11 +3170,25 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           body: JSON.stringify({
             query: finalQuery,
             articles: truncatedPapers.map(art => ({
+              id: art.id || '',
+              pmid: art.pmid || '',
+              doi: art.doi || art.full_metadata?.doi || '',
+              year: art.year || art.journal_year || art.full_metadata?.year || '',
+              journal: art.journal || art.full_metadata?.journal || '',
+              journal_quartile: art.journal_quartile || art.quartile || '',
               title: art.title || art.full_metadata?.title || '',
               abstract: art.abstract || art.full_metadata?.abstract || art.summary || art.snippet || art.description || art.details || '',
+              citationCount: Number(art.citationCount ?? art.full_metadata?.citationCount ?? 0),
+              pdf_url: art.pdf_url || art.full_metadata?.pdf_url || '',
+              full_text_url: art.full_text_url || art.full_metadata?.full_text_url || '',
+              url: art.url || art.full_metadata?.url || '',
+              sources: art.sources || art.full_metadata?.sources || [],
+              full_text: art.full_text || '',
               full_metadata: art.full_metadata || art
             })),
-            chat_history: conversation.slice(-3),
+            attachment_ids: attachedFiles.map(f => f.id).filter(Boolean),
+            session_id: sessionId || undefined,
+            chat_history: conversation.slice(-6),
             audit_mode: auditMode,
             workflow: activeWorkflow,
             academic_field: profile?.academic_field || '',
@@ -2706,25 +3204,30 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         throw new Error(errData.detail || 'Failed to analyze selected papers.');
       }
 
+      trackEvent('chat_with_paper', 'research_agent', activeWorkflow || 'audit', truncatedPapers.length || 1);
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
       
       let fullText = '';
       let isStreamFinished = false;
+      let streamRetractions = null;
+      let streamClaimsAudit = null;
 
       const tempId = Date.now().toString();
-      let newAssistantMessage = { 
+      let newAssistantMessage = {
         id: tempId,
-        role: 'assistant', 
+        role: 'assistant',
         content: '',
         rawThoughts: '',
         suggestions: null,
+        retractions: null,
+        claimsAudit: null,
         thinkingTime: researchEffort === 'deep' ? thinkingTimeRef.current : null,
         isStreaming: true
       };
 
       const buildParsedAssistantMessage = (rawText) => {
-        // State routing: parse <thought> tags
         const hasThoughtStart = rawText.includes('<thought>');
         const hasThoughtEnd = rawText.includes('</thought>');
 
@@ -2744,7 +3247,6 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           }
         }
 
-        // Parse suggestions if any
         let finalContent = updatedContent;
         let suggestions = null;
         if (finalContent.includes('---SUGGESTIONS---')) {
@@ -2761,6 +3263,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           ...newAssistantMessage,
           content: finalContent,
           rawThoughts: updatedThoughts,
+          retractions: streamRetractions,
+          claimsAudit: streamClaimsAudit,
           suggestions: suggestions && suggestions.length === 3 ? suggestions : null
         };
       };
@@ -2779,11 +3283,11 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           isStreamFinished = true;
           break;
         }
-        
+
         streamLineBuffer += decoder.decode(value, { stream: true });
         const lines = streamLineBuffer.split('\n');
         streamLineBuffer = lines.pop() || '';
-        
+
         for (const line of lines) {
           if (line.startsWith('data: ')) {
             const dataStr = line.substring(6).trim();
@@ -2804,19 +3308,29 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
               if (data.credits_remaining !== undefined) {
                 notifyCreditsUpdated(data.credits_remaining);
               }
+              if (data.status) {
+                setLiveProgressStep({ step: data.step || 1, message: data.status });
+              }
+              if (data.retractions) {
+                streamRetractions = data.retractions;
+                setShortlistRetractions(prev => ({ ...prev, ...data.retractions }));
+              }
+              if (data.claims_audit) {
+                streamClaimsAudit = data.claims_audit;
+              }
               if (data.content) {
                 fullText += data.content;
               }
             }
           }
         }
-        
+
         newAssistantMessage = buildParsedAssistantMessage(fullText);
 
         const now = performance.now();
         if (now - lastStateDispatchTime > 60 || isStreamFinished) {
           lastStateDispatchTime = now;
-          setMessages(prev => prev.map(msg => 
+          setMessages(prev => prev.map(msg =>
             msg.id === tempId ? newAssistantMessage : msg
           ));
         }
@@ -2837,6 +3351,16 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
             }
             if (data.credits_remaining !== undefined) {
               notifyCreditsUpdated(data.credits_remaining);
+            }
+            if (data.status) {
+              setLiveProgressStep({ step: data.step || 4, message: data.status });
+            }
+            if (data.retractions) {
+              streamRetractions = data.retractions;
+              setShortlistRetractions(prev => ({ ...prev, ...data.retractions }));
+            }
+            if (data.claims_audit) {
+              streamClaimsAudit = data.claims_audit;
             }
             if (data.content) {
               fullText += data.content;
@@ -2938,6 +3462,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       isRequestInFlight.current = false;
       isRequesting.current = false;
       setIsAnalyzing(false);
+      setLiveProgressStep(null);
       setSearchStatus('');
       sessionStorage.removeItem('is_pending_analysis');
       sessionStorage.removeItem('pending_query');
@@ -2996,6 +3521,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         );
       } else if (autoTrigger === 'chat') {
         setActiveWorkflow('chat');
+        setChatInitiated(true);
+        setShowRightPane(true);
+        try {
+          sessionStorage.setItem('auditor_activeWorkflow', 'chat');
+          sessionStorage.setItem('auditor_chatInitiated', 'true');
+        } catch {}
         const papersCount = papersList.length;
         setMessages([
           {
@@ -3019,6 +3550,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
   const handleExportToExcel = async (primaryContent) => {
     if (!(await checkExportLimit())) return;
     try {
+      const XLSX = await import('xlsx');
       const wb = XLSX.utils.book_new();
       let totalTablesExtracted = 0;
 
@@ -3108,6 +3640,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     if (!(await checkExportLimit())) return;
 
     try {
+      const XLSX = await import('xlsx');
       const data = activePapers.map(p => ({
         Title: p.title || '—',
         Authors: p.authors ? (Array.isArray(p.authors) ? p.authors.join(', ') : p.authors) : '—',
@@ -3134,14 +3667,236 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     }
   };
 
+  // ─── Research Agent 4-Stage Mentor Handlers ───
+  const handleMentorCoach = async (rawTopic) => {
+    const cleanTopic = (rawTopic || query || '').trim();
+    if (!cleanTopic || isCoaching) return;
+
+    const ts = getFormattedTimestamp();
+    const userMsg = { id: `u_${Date.now()}`, role: 'user', content: cleanTopic, timestamp: ts };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    setQuery('');
+    setChatInitiated(true);
+    setMentorStage('coaching');
+    setIsCoaching(true);
+    setTimeout(() => scrollToBottom(true), 50);
+
+    let autoSearchQuery = '';
+    let autoSearchYear = null;
+
+    try {
+      const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
+      const deviceId = getOrCreateDeviceId();
+      const headers = { 'Content-Type': 'application/json' };
+      if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+      if (deviceId) headers['X-Device-ID'] = deviceId;
+
+      const res = await fetch(`${BASE_URL}/ai/mentor-coach`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          message: cleanTopic,
+          history: messages
+            .filter(m => m.role === 'user' || m.role === 'assistant')
+            .slice(-6)
+            .map(m => ({ role: m.role, content: m.content })),
+          academic_field: profile?.academic_field || '',
+          academic_status: profile?.academic_status || 'Researcher',
+          session_id: sessionId || undefined,
+          active_papers_count: activePapers.length
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Could not reach Research Mentor coach.');
+      }
+
+      const data = await res.json();
+      trackEvent('chat_with_paper', 'research_agent', 'mentor_coach', activePapers.length || 1);
+      setMentorTurns(data.turns_used ?? mentorTurns);
+      if (data.suggested_query) {
+        setShortlistQuery(data.suggested_query);
+      }
+
+      if (data.intent === 'search_command' && (data.suggested_query || '').trim()) {
+        autoSearchQuery = data.suggested_query.trim();
+        autoSearchYear = data.suggested_year_range || mentorYearRange;
+      }
+
+      const coachMsg = {
+        id: `coach_${Date.now()}`,
+        role: 'assistant',
+        isMentorCoach: true,
+        content: data.reply,
+        mentorMeta: data,
+        userQuestion: cleanTopic,
+        timestamp: getFormattedTimestamp()
+      };
+      setMessages(prev => [...prev, coachMsg]);
+      setTimeout(() => scrollToBottom(true), 80);
+    } catch (err) {
+      toast.error(err.message || 'Mentor coaching paused — please rephrase your topic below.');
+      const fallbackMsg = {
+        id: `coach_${Date.now()}`,
+        role: 'assistant',
+        isMentorCoach: true,
+        content: 'Sorry, I hit a quick connection bump. Could you share the core 2–4 keywords of your research topic so we can find real papers for free?',
+        mentorMeta: {
+          intent: 'conversation',
+          suggested_angles: [],
+          ready_to_search: false,
+          suggested_query: '',
+          suggested_year_range: '2021-2026',
+          turns_used: mentorTurns,
+          max_turns: 3,
+          limit_reached: false
+        },
+        userQuestion: cleanTopic,
+        timestamp: getFormattedTimestamp()
+      };
+      setMessages(prev => [...prev, fallbackMsg]);
+    } finally {
+      setIsCoaching(false);
+    }
+
+    if (autoSearchQuery) {
+      await handleFetchShortlist(autoSearchQuery, autoSearchYear);
+    }
+  };
+
+  const handleFetchShortlist = async (rawSearchQuery, customYearRange = null) => {
+    const cleanQ = (rawSearchQuery || shortlistQuery || query || '').trim();
+    if (!cleanQ || isFetchingShortlist) return;
+
+    const yr = customYearRange || mentorYearRange;
+    const startYear = yr === '2021-2026' ? '2021-01-01' : yr === '2018-2026' ? '2018-01-01' : '';
+
+    setShortlistQuery(cleanQ);
+    setChatInitiated(true);
+    setIsFetchingShortlist(true);
+    setTimeout(() => scrollToBottom(true), 50);
+
+    try {
+      const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
+      const deviceId = getOrCreateDeviceId();
+      const headers = { 'Content-Type': 'application/json' };
+      if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+      if (deviceId) headers['X-Device-ID'] = deviceId;
+
+      const url = `${BASE_URL}/api/search?portal=universal&keyword=${encodeURIComponent(cleanQ)}&limit=12&start_date=${encodeURIComponent(startYear)}&fast=true`;
+      const res = await fetch(url, { method: 'GET', headers });
+      if (!res.ok && res.status !== 202) {
+        throw new Error('Failed to fetch peer-reviewed papers.');
+      }
+
+      let data = await res.json();
+      if (res.status === 202 && data.job_id) {
+        for (let i = 0; i < 60; i++) {
+          await new Promise(r => setTimeout(r, 800));
+          const jr = await fetch(`${BASE_URL}/api/job/${data.job_id}`, { headers });
+          if (jr.ok) {
+            const jd = await jr.json();
+            if (jd.status === 'completed') {
+              data = jd.payload || jd.result || jd;
+              break;
+            } else if (jd.status === 'failed') {
+              throw new Error(jd.error || 'Search job failed.');
+            }
+          }
+        }
+      }
+
+      const fetched = (data.articles || []).slice(0, 12);
+      if (fetched.length === 0) {
+        toast.warning(`No papers found for "${cleanQ}". Try broader keywords.`);
+        setIsFetchingShortlist(false);
+        return;
+      }
+
+      // Preserve ONLY user-uploaded PDFs, replacing all older external papers in both Shortlist and Right Sources pane
+      const uploadedDocs = activePapers.filter(p => p.source === 'user_attachment' || String(p.id || '').startsWith('att_'));
+      const combinedShortlist = [...uploadedDocs, ...fetched];
+
+      setSelectedDetailPaper(null);
+      setShortlistRetractions({});
+      setShortlistPapers(combinedShortlist);
+      setActivePapers(combinedShortlist);
+      try {
+        sessionStorage.setItem('auditor_activePapers', JSON.stringify(combinedShortlist));
+      } catch (_) {}
+      setShowRightPane(true);
+      setMentorStage('shortlist');
+
+      // Check DOIs for retractions silently in background (0 credits)
+      const dois = fetched.map(p => (p.doi || p.full_metadata?.doi || '').trim()).filter(Boolean);
+      if (dois.length > 0) {
+        fetch(`${BASE_URL}/ai/check-retractions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ dois })
+        })
+          .then(r => (r.ok ? r.json() : null))
+          .then(retData => {
+            if (retData?.retractions) {
+              setShortlistRetractions(prev => ({ ...prev, ...retData.retractions }));
+            }
+          })
+          .catch(() => {});
+      }
+
+      toast.success(`Loaded ${fetched.length} fresh peer-reviewed papers for "${cleanQ}" (0 Zaps). Review the shortlist before generating your review.`);
+      setTimeout(() => scrollToBottom(true), 80);
+    } catch (err) {
+      toast.error(err.message || 'Could not search papers right now.');
+    } finally {
+      setIsFetchingShortlist(false);
+    }
+  };
+
+  const handleFastTrackAnalyze = async (rawSearchQuery) => {
+    const cleanQ = (rawSearchQuery || query || shortlistQuery || '').trim();
+    if (!cleanQ) {
+      toast.warning('Enter a research question first.');
+      return;
+    }
+    setMentorStage('synthesizing');
+    await executeAudit(cleanQ, null, 'research', false, true);
+  };
+
+  const handleRemoveShortlistPaper = (paperKey) => {
+    setShortlistPapers(prev => prev.filter((p, idx) => (p.pmid || p.id || idx) !== paperKey));
+    setActivePapers(prev => prev.filter((p, idx) => (p.pmid || p.id || idx) !== paperKey));
+  };
+
+  const handleGenerateFromShortlist = async () => {
+    if (shortlistPapers.length === 0 && attachedFiles.length === 0) {
+      toast.warning('Keep at least 1 paper or upload a PDF before generating your review.');
+      return;
+    }
+    const finalPrompt = (shortlistQuery || messages.find(m => m.role === 'user')?.content || 'Synthesize the selected peer-reviewed evidence').trim();
+    setMentorStage('synthesizing');
+    await executeAudit(finalPrompt, shortlistPapers, 'research', true);
+  };
+
   const handleQuerySubmit = async (e, customQuery = '') => {
     if (e) e.preventDefault();
-    if (isRequesting.current) return;
+    if (isRequesting.current || isCoaching || isFetchingShortlist) return;
     const finalQuery = customQuery || query;
     if (!finalQuery.trim()) return;
 
     setShowDynamicSuggestions(false);
-    executeAudit(finalQuery);
+
+    // Strict credit protection in Research Agent mode:
+    // Plain typed chat goes to the free Research Mentor (0 credits, 0 automatic paper searches).
+    // Credits are only ever spent when the user explicitly clicks Generate Review / Search & Analyze Now / Run Synthesis.
+    if (activeWorkflow === 'research') {
+      await handleMentorCoach(finalQuery);
+      return;
+    }
+
+    executeAudit(finalQuery, null, activeWorkflow, false);
   };
 
   const handleLibraryInject = () => {
@@ -3172,6 +3927,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     const finalPapers = [...updatedPapers, ...filteredNew];
 
     setActivePapers(finalPapers);
+    if (mentorStage === 'shortlist') {
+      setShortlistPapers(finalPapers);
+    }
     setSelectedLibraryPmids([]);
     setShowLibraryModal(false);
     toast.success(`Successfully added ${papersToInject.length} papers to workspace.`);
@@ -3291,8 +4049,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
   return (
     <WorkspaceLayout user={user} onLogout={onLogout} lockScroll={chatInitiated}>
       <SEOHead
-        title="The Auditor | AI Research IDE & Cochrane Risk of Bias Analyzer | ScholarHub AI"
-        description="Autonomous systematic reviews, Cochrane RoB 2.0 risk of bias auditing, multi-paper synthesis, and interactive UVE mindmaps on ScholarHub AI."
+        title="Research Agent | ScholarHub AI"
+        description="Guided AI Research Mentor: refine publishable angles for free, shortlist real peer-reviewed papers, analyze full PDFs up to 25 MB, and generate citation-verified evidence tables."
         canonicalPath="/auditor"
       />
       <div className={`bg-slate-50 text-slate-900 ${chatInitiated ? 'h-full w-full overflow-hidden' : 'min-h-full w-full'} flex flex-col relative z-10 font-sans`}>
@@ -3328,51 +4086,75 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                   className="flex-1 flex flex-col items-center justify-center w-full 2xl:px-12 mx-auto w-full py-6"
                 >
 
-                  {(activeWorkflow === 'chat' || activeWorkflow === 'systematic' || activeWorkflow === 'report') && activePapers.length === 0 ? (
-                    <div className="w-full">
-                      {/* Integrated Card Header for Chat mode */}
-                      <div className="bg-slate-800 rounded-t-xl px-4 py-2.5 flex items-center gap-3">
-                        <div className="relative">
-                          <select
-                            value={activeWorkflow}
-                            onChange={(e) => setActiveWorkflow(e.target.value)}
-                            className="appearance-none bg-slate-700/60 hover:bg-slate-700 text-[11px] font-black text-slate-200 pl-2.5 pr-7 py-1.5 rounded-md focus:outline-none cursor-pointer transition-colors border border-slate-600/50"
-                          >
-                            <option value="research">🔬 Research Agent</option>
-                            <option value="report" disabled={userTier === 'free'}>📄 Research Report {userTier === 'free' ? '🔒' : ''}</option>
-                            <option value="systematic">📋 Semantic Review</option>
-                            <option value="peer_review">⚖️ The Peer Reviewer (Critical Appraisal)</option>
-                            <option value="pitch">🎙️ Scientific Pitch Suite</option>
-                            <option value="chat">💬 Chat with papers</option>
-                          </select>
-                          <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                        </div>
-                        <div className="h-4 w-px bg-slate-700/50 hidden sm:block" />
-                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider hidden sm:inline ml-auto">Select sources to begin</span>
+                  {(activeWorkflow === 'chat' || activeWorkflow === 'systematic') && activePapers.length === 0 && attachedFiles.length === 0 ? (
+                    <div className="w-full max-w-4xl mx-auto">
+                      {/* 4 Always-Visible Workflow Mode Tabs */}
+                      <div data-tour="agent-mode-tabs" className="w-full grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
+                        {WORKFLOW_MODES.map((m) => {
+                          const isSelected = activeWorkflow === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setActiveWorkflow(m.id)}
+                              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
+                                isSelected
+                                  ? 'bg-[#315CFF] text-white border-[#315CFF] shadow-md'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs font-extrabold">{m.label}</span>
+                                {m.badge && (
+                                  <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#315CFF]'}`}>
+                                    {m.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <span className={`text-[10px] leading-snug line-clamp-2 ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                                {m.subtitle}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      {/* Chat Empty State Body */}
-                      <div className="bg-white border border-t-0 border-slate-200 rounded-b-xl p-10 flex flex-col items-center justify-center text-center shadow-sm">
+                      {/* Empty State Body for Systematic Review / Chat with PDFs */}
+                      <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-center shadow-sm">
                         <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-slate-700 mb-4">
                           <BookOpen size={24} />
                         </div>
-                        <h3 className="text-sm font-extrabold text-slate-800 mb-1.5">
-                          {activeWorkflow === 'report' ? 'Research Report' : activeWorkflow === 'systematic' ? 'Semantic Review' : 'Chat with papers'}
+                        <h3 className="text-base font-extrabold text-slate-800 mb-1.5">
+                          {activeWorkflow === 'systematic' ? 'Systematic Review' : 'Chat with PDFs & Saved Papers'}
                         </h3>
-                        <p className="text-xs font-medium text-slate-500 max-w-sm mb-2 leading-relaxed">
-                          Select papers from your library to start {activeWorkflow === 'chat' ? 'a focused conversation' : 'the automated analysis'}.
+                        <p className="text-xs font-medium text-slate-500 max-w-md mb-6 leading-relaxed">
+                          Upload a PDF (up to 25 MB) or select papers from Saved Papers to {activeWorkflow === 'chat' ? 'ask questions with exact page citations' : 'generate a structured comparison matrix and identify research gaps'}.
                         </p>
-                        <p className="text-[11px] text-slate-400 font-medium max-w-sm mb-6 leading-normal italic">
-                          Once papers are added, Emo will {activeWorkflow === 'chat' ? 'help you explore them' : 'automatically generate the review'}.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setShowLibraryModal(true)}
-                          className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer shadow-md shadow-slate-900/10 hover:shadow-lg flex items-center gap-2"
-                        >
-                          <BookOpen size={14} />
-                          Select Sources from Library
-                        </button>
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          <input
+                            id="empty-pdf-upload"
+                            type="file"
+                            accept=".pdf"
+                            onChange={handlePdfFileUpload}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => document.getElementById('empty-pdf-upload')?.click()}
+                            className="px-5 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm flex items-center gap-2"
+                          >
+                            <FileUp size={14} />
+                            Upload PDF (up to 25 MB)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowLibraryModal(true)}
+                            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm flex items-center gap-2"
+                          >
+                            <BookOpen size={14} />
+                            Add from Saved Papers
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -3427,7 +4209,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                               <div className="flex items-center gap-3">
                                 <Sparkles size={16} className="text-indigo-400 animate-pulse shrink-0" />
                                 <div className="text-xs">
-                                  <span className="font-black text-indigo-300 uppercase tracking-widest block text-[10px]">Project Nexus Latent Link ({latentConnection.confidence_score}% Match)</span>
+                                  <span className="font-black text-indigo-300 uppercase tracking-widest block text-[10px]">Related Research Connection ({latentConnection.confidence_score}% Match)</span>
                                   <span className="font-medium text-slate-200">{latentConnection.synthesis_note}</span>
                                 </div>
                               </div>
@@ -3435,40 +4217,49 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                             </div>
                           )}
 
-                          {/* Compact Elegant Title */}
-                          <h1 className="text-2xl font-black text-slate-800 mb-1 tracking-tight text-center">
-                            Literature Review Auditor
+                          {/* Compact Title */}
+                          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mb-1.5 tracking-tight text-center">
+                            Research Agent
                           </h1>
-                          <p className="text-slate-500 text-xs font-medium max-w-md text-center mb-5 leading-relaxed transition-all">
-                            {activeWorkflow === 'report' ? 'Generate a publication-ready manuscript with sentence-level citations.' :
-                             activeWorkflow === 'systematic' ? 'Automate data extraction and PRISMA-ready synthesis.' :
-                             activeWorkflow === 'research' ? 'Identify trends and explore literature across global databases.' :
-                             'Discuss and analyze your selected library papers.'}
+                          <p className="text-slate-500 text-xs sm:text-sm font-medium max-w-xl text-center mb-5 leading-relaxed">
+                            {WORKFLOW_MODES.find(m => m.id === activeWorkflow)?.subtitle || 'Refine your topic with a free research mentor, shortlist real peer-reviewed papers, or analyze full PDFs.'}
                           </p>
 
-                           {/* Integrated Card with Header */}
-                          <div className="w-full rounded-xl shadow-md border border-slate-200">
-                            {/* Card Header — Workflow Selector */}
-                            <div className="bg-slate-800 px-4 py-2.5 flex items-center justify-between rounded-t-xl">
-                              <div className="relative">
-                                <select
-                                  value={activeWorkflow}
-                                  onChange={(e) => setActiveWorkflow(e.target.value)}
-                                  className="appearance-none bg-slate-700/60 hover:bg-slate-700 text-[11px] font-black text-slate-200 pl-2.5 pr-7 py-1.5 rounded-md focus:outline-none cursor-pointer transition-colors border border-slate-600/50"
+                          {/* 4 Always-Visible Workflow Mode Tabs */}
+                          <div data-tour="agent-mode-tabs" className="w-full max-w-4xl grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+                            {WORKFLOW_MODES.map((m) => {
+                              const isSelected = activeWorkflow === m.id;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => setActiveWorkflow(m.id)}
+                                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
+                                    isSelected
+                                      ? 'bg-[#315CFF] text-white border-[#315CFF] shadow-md'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                                  }`}
                                 >
-                                  <option value="research">🔬 Research Agent</option>
-                                  <option value="report" disabled={userTier === 'free'}>📄 Research Report {userTier === 'free' ? '🔒' : ''}</option>
-                                  <option value="systematic">📋 Semantic Review</option>
-                                  <option value="chat">💬 Chat with papers</option>
-                                </select>
-                                <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                              </div>
-                              <div className="h-4 w-px bg-slate-700/50 hidden sm:block" />
-                              <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider hidden sm:inline ml-auto">ScholarHub V5</span>
-                            </div>
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-extrabold">{m.label}</span>
+                                    {m.badge && (
+                                      <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#315CFF]'}`}>
+                                        {m.badge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className={`text-[10px] leading-snug line-clamp-2 ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                                    {m.subtitle}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
 
+                          {/* Main Workspace Input Card */}
+                          <div data-tour="agent-input-card" className="w-full max-w-4xl rounded-xl shadow-md border border-slate-200 bg-white">
                             {/* Card Body — Textarea */}
-                            <div className="bg-white p-4 flex flex-col gap-2 rounded-b-xl min-w-0 max-w-full relative">
+                            <div className="bg-white p-4 flex flex-col gap-2 rounded-xl min-w-0 max-w-full relative">
                               <div className="flex items-start min-w-0 max-w-full">
                                 <textarea
                                   value={query}
@@ -3479,15 +4270,15 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                       handleQuerySubmit(e);
                                     }
                                   }}
-                                  placeholder="Enter your research query (e.g. Compare the efficacy of digital restorations vs traditional techniques...)"
-                                  className="flex-1 bg-transparent text-slate-800 text-sm placeholder-slate-400 focus:outline-none resize-none min-h-[80px] leading-relaxed w-full min-w-0 break-words whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
+                                  placeholder="Describe your research idea, paste a specific question, or upload a PDF (up to 25 MB) to begin..."
+                                  className="flex-1 bg-transparent text-slate-800 text-sm placeholder-slate-400 focus:outline-none resize-none min-h-[84px] leading-relaxed w-full min-w-0 break-words whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
                                 />
                               </div>
 
-                              <div className="flex justify-between items-center pt-2 border-t border-slate-100">
+                              <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100">
                                 <div className="flex items-center gap-2">
                                   {/* Minimalist Attach + Button */}
-                                  <div className="relative shrink-0" ref={attachmentMenuRef}>
+                                  <div data-tour="agent-attach-btn" className="relative shrink-0" ref={attachmentMenuRef}>
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -3495,6 +4286,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                         setShowAttachmentMenu(!showAttachmentMenu);
                                       }}
                                       className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200/60 text-slate-500 hover:text-slate-800 transition-all flex items-center justify-center cursor-pointer shadow-sm"
+                                      title="Attach PDF (up to 25 MB) or add from Saved Papers"
                                     >
                                       <Plus size={16} />
                                     </button>
@@ -3507,7 +4299,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                           animate={{ opacity: 1 }}
                                           exit={{ opacity: 0 }}
                                           transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-                                          className="absolute bottom-full left-0 mb-3 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[60] flex flex-col overflow-hidden"
+                                          className="absolute bottom-full left-0 mb-3 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-[60] flex flex-col overflow-hidden"
                                         >
                                           <button
                                             type="button"
@@ -3518,36 +4310,34 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                             className="w-full text-left px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors cursor-pointer"
                                           >
                                             <Paperclip size={14} className="text-slate-400" />
-                                            Attach file
+                                            Upload PDF (up to 25 MB)
                                           </button>
-                                          {activeWorkflow !== 'research' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setShowAttachmentMenu(false);
-                                                setShowLibraryModal(true);
-                                              }}
-                                              className="w-full text-left px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors cursor-pointer border-t border-slate-100"
-                                            >
-                                              <Folder size={14} className="text-slate-400" />
-                                              Add from library
-                                            </button>
-                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setShowAttachmentMenu(false);
+                                              setShowLibraryModal(true);
+                                            }}
+                                            className="w-full text-left px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors cursor-pointer border-t border-slate-100"
+                                          >
+                                            <Folder size={14} className="text-slate-400" />
+                                            Add from Saved Papers
+                                          </button>
                                         </motion.div>
                                       )}
                                     </AnimatePresence>
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-3 ml-auto">
+                                <div className="flex flex-wrap items-center gap-2 ml-auto">
                                   {/* Effort Selector Popover */}
                                   <div className="relative shrink-0" ref={effortMenuRef}>
                                     <button
                                       type="button"
                                       onClick={() => setShowEffortMenu(!showEffortMenu)}
-                                      className="px-3 py-1.5 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 shadow-sm"
+                                      className="px-3 py-1.5 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 shadow-sm whitespace-nowrap cursor-pointer"
                                     >
-                                      {researchEffort === 'standard' ? 'Standard ⚡' : researchEffort === 'advanced' ? 'Advanced ✨' : 'Deep 🧠'}
+                                      {researchEffort === 'standard' ? 'Standard ⚡ · 50 Zaps' : researchEffort === 'advanced' ? 'Advanced ✨ · 100 Zaps' : 'Deep 🧠 · 200 Zaps'}
                                     </button>
                                     <AnimatePresence>
                                       {showEffortMenu && (
@@ -3563,7 +4353,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                             className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex flex-col"
                                           >
                                             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Standard ⚡</span>
-                                            <span className="text-[10px] text-slate-500 mt-0.5">50 Zaps • Quick answers</span>
+                                            <span className="text-[10px] text-slate-500 mt-0.5">50 Zaps · Up to 10 papers</span>
                                           </button>
                                           <button
                                             type="button"
@@ -3571,7 +4361,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                             className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex flex-col border-t border-slate-100"
                                           >
                                             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-yellow-500"></span>Advanced ✨</span>
-                                            <span className="text-[10px] text-slate-500 mt-0.5">100 Zaps • Deep thoroughness</span>
+                                            <span className="text-[10px] text-slate-500 mt-0.5">100 Zaps · Deeper reasoning (up to 15 papers)</span>
                                           </button>
                                           <button
                                             type="button"
@@ -3590,7 +4380,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                               {(maxComputeAccess === 'standard' || maxComputeAccess === 'advanced') ? <Lock size={10} className="text-slate-400" /> : <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>}
                                               Deep 🧠
                                             </span>
-                                            <span className="text-[10px] text-slate-500 mt-0.5">200 Zaps • Maximum reasoning</span>
+                                            <span className="text-[10px] text-slate-500 mt-0.5">200 Zaps · Maximum reasoning (up to 20 papers)</span>
                                           </button>
                                         </motion.div>
                                       )}
@@ -3616,13 +4406,40 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                     <Mic size={16} />
                                   </button>
 
-                                  {/* Submit Button */}
-                                  <button
-                                    type="submit"
-                                    className="p-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-all cursor-pointer shadow flex items-center justify-center"
-                                  >
-                                    <Search size={15} />
-                                  </button>
+                                  {/* Primary Submit & Professor 1-Click Fast-Track */}
+                                  <div data-tour="agent-submit-controls" className="flex flex-wrap items-center gap-2">
+                                    {activeWorkflow === 'research' ? (
+                                      <>
+                                        <button
+                                          type="submit"
+                                          disabled={!query.trim() || isCoaching}
+                                          className="px-3.5 py-2 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                                          title="Brainstorm and narrow your research angle for 0 Zaps"
+                                        >
+                                          <Sparkles size={13} />
+                                          <span>Ask Mentor (Free)</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={!query.trim() || isAnalyzing}
+                                          onClick={() => handleFastTrackAnalyze(query)}
+                                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                                          title="Skip coaching — search papers & generate Evidence Review immediately"
+                                        >
+                                          <Zap size={13} />
+                                          <span>Search &amp; Analyze Now · {researchEffort === 'standard' ? '50' : researchEffort === 'advanced' ? '100' : '200'} Zaps</span>
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="submit"
+                                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow flex items-center gap-1.5"
+                                      >
+                                        <Search size={14} />
+                                        <span>Analyze ({researchEffort === 'standard' ? '50' : researchEffort === 'advanced' ? '100' : '200'} Zaps)</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -3781,16 +4598,42 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                     </>
                   )}
 
-                  {/* ─── Academic Mastery Suite Quick Launch Strip (Pre-chat) ─── */}
+                  {/* ─── Universal Academic Helpers Strip (Pre-chat, zero medical bias) ─── */}
                   {!isRefining && (
-                    <div className="w-full flex flex-wrap items-center justify-center gap-2 mt-4">
+                    <div data-tour="agent-helpers" className="w-full max-w-4xl flex flex-wrap items-center justify-center gap-2 mt-4">
                       <button
                         type="button"
                         onClick={() => setIsStatsModalOpen(true)}
                         className="px-3.5 py-2 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200/80 text-indigo-700 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
                       >
                         <Calculator size={14} className="text-indigo-600" />
-                        <span>Biostatistics Test Advisor</span>
+                        <span>Methodology Advisor</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveWorkflow('research');
+                          setQuery('Help me identify open research gaps and publishable thesis angles in: ');
+                          toast.info('Research Gap prompt loaded — add your topic and click Ask Mentor (Free).');
+                        }}
+                        className="px-3.5 py-2 bg-blue-50/80 hover:bg-blue-100 border border-blue-200/80 text-[#315CFF] rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Sparkles size={14} className="text-[#315CFF]" />
+                        <span>Research Gap Finder</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveWorkflow('research');
+                          setQuery('Help me build a structured literature review and thesis outline for: ');
+                          toast.info('Thesis Outline prompt loaded — add your topic and click Ask Mentor (Free).');
+                        }}
+                        className="px-3.5 py-2 bg-amber-50/80 hover:bg-amber-100 border border-amber-200/80 text-amber-800 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <BookOpen size={14} className="text-amber-700" />
+                        <span>Thesis Outline Helper</span>
                       </button>
 
                       <button
@@ -3799,28 +4642,19 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                         className="px-3.5 py-2 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200/80 text-emerald-700 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
                       >
                         <ShieldCheck size={14} className="text-emerald-600" />
-                        <span>AI Ethics Disclosure Generator</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setIsPitchModalOpen(true)}
-                        className="px-3.5 py-2 bg-purple-50/80 hover:bg-purple-100 border border-purple-200/80 text-purple-700 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Mic size={14} className="text-purple-600" />
-                        <span>Scientific Pitch & 3MT Suite</span>
+                        <span>AI Ethics Disclosure</span>
                       </button>
                     </div>
                   )}
 
-                  {/* ─── Action Cards Grid (visible only pre-chat) ─── */}
+                  {/* ─── Field-Aware Pre-Fill Cards (visible only pre-chat, 0 credits spent on click) ─── */}
                   {!isRefining && (
                     <motion.div
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ delay: 0.15 }}
-                      className="w-full grid grid-cols-1 md:grid-cols-3 gap-3 mt-4"
+                      className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-3 mt-4"
                     >
                       {/* Card 1: Resume */}
                       {latestHistorySession ? (
@@ -3835,7 +4669,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                           }}
                           className="group bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 text-left shadow-sm hover:shadow transition-all cursor-pointer flex flex-col gap-2"
                         >
-                          <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full w-fit">🕒 Resume</span>
+                          <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full w-fit">🕒 Resume Session</span>
                           <span className="text-xs font-bold text-slate-800 group-hover:text-slate-900 line-clamp-2 leading-snug">
                             {latestHistorySession.title || 'Untitled Session'}
                           </span>
@@ -3846,42 +4680,32 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                           </span>
                         </button>
                       ) : (
-                        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-2 shadow-sm opacity-60">
-                          <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full w-fit">🕒 Resume</span>
-                          <span className="text-xs font-medium text-slate-400 leading-snug">No recent sessions</span>
-                          <span className="text-[10px] text-slate-300 font-medium">Start a new audit to build history</span>
+                        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-2 shadow-sm opacity-75">
+                          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full w-fit">🕒 Resume Session</span>
+                          <span className="text-xs font-medium text-slate-500 leading-snug">No recent sessions yet</span>
+                          <span className="text-[10px] text-slate-400 font-medium">Start with Ask Mentor (Free) or upload a PDF</span>
                         </div>
                       )}
 
-                      {/* Card 2: Suggested */}
-                      <button
-                        onClick={() => {
-                          setQuery('Efficacy of CAR-T cell therapy in relapsed/refractory B-cell lymphoma');
-                          handleQuerySubmit(null, 'Efficacy of CAR-T cell therapy in relapsed/refractory B-cell lymphoma');
-                        }}
-                        className="group bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 text-left shadow-sm hover:shadow transition-all cursor-pointer flex flex-col gap-2"
-                      >
-                        <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full w-fit">💡 Suggested</span>
-                        <span className="text-xs font-bold text-slate-800 group-hover:text-slate-900 line-clamp-2 leading-snug">
-                          Efficacy of CAR-T cell therapy in relapsed B-cell lymphoma
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">Immunology · Oncology</span>
-                      </button>
-
-                      {/* Card 3: Suggested */}
-                      <button
-                        onClick={() => {
-                          setQuery('Machine learning approaches for early detection of Alzheimer\'s disease biomarkers');
-                          handleQuerySubmit(null, 'Machine learning approaches for early detection of Alzheimer\'s disease biomarkers');
-                        }}
-                        className="group bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 text-left shadow-sm hover:shadow transition-all cursor-pointer flex flex-col gap-2"
-                      >
-                        <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full w-fit">💡 Suggested</span>
-                        <span className="text-xs font-bold text-slate-800 group-hover:text-slate-900 line-clamp-2 leading-snug">
-                          ML approaches for early Alzheimer's disease biomarker detection
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">Neuroscience · AI</span>
-                      </button>
+                      {/* Card 2 & 3: Discipline-Aware Pre-fill Starters (No silent credit spend) */}
+                      {getFieldAwareStarters(profile?.academic_field).map((starter, sIdx) => (
+                        <button
+                          key={`starter-${sIdx}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveWorkflow('research');
+                            setQuery(starter.prompt);
+                            toast.info('Starter idea loaded — click Ask Mentor (Free) or Search & Analyze Now.');
+                          }}
+                          className="group bg-white border border-slate-200 hover:border-blue-300 rounded-xl p-4 text-left shadow-sm hover:shadow transition-all cursor-pointer flex flex-col gap-2"
+                        >
+                          <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full w-fit">💡 Starter Example · Free to edit</span>
+                          <span className="text-xs font-bold text-slate-800 group-hover:text-slate-900 line-clamp-2 leading-snug">
+                            {starter.prompt}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-medium">{starter.tag}</span>
+                        </button>
+                      ))}
                     </motion.div>
                   )}
 
@@ -3901,25 +4725,26 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                   {/* Left Pane: Conversation */}
                   <div className={`flex flex-col relative overflow-hidden h-[80dvh] lg:h-full bg-slate-50/50 transition-all duration-300 rounded-2xl lg:rounded-none shrink-0 lg:shrink ${showRightPane && !isMobile ? 'lg:w-[60%] lg:flex-none' : 'w-full lg:flex-1'}`}>
                     {/* Conversation Header (Sleek Single Horizontal Row on Mobile) */}
-                    <div className="px-3 sm:px-6 py-2.5 bg-white border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 relative z-50">
+                    <div data-tour="agent-chat-header" className="px-3 sm:px-6 py-2.5 bg-white border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 relative z-50">
                       {/* Left: Active Workflow Badge */}
                       <div className="bg-slate-50 border border-slate-200/80 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-slate-700 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl select-none flex items-center gap-1.5 shadow-2xs">
-                        {activeWorkflow === 'research' && <><span>🔬</span> <span className="hidden xs:inline">Research Agent</span><span className="xs:hidden">Agent</span></>}
+                        {activeWorkflow === 'research' && <><span>✨</span> <span className="hidden xs:inline">Research Agent</span><span className="xs:hidden">Agent</span></>}
+                        {activeWorkflow === 'quick' && <><span>⚡</span> <span className="hidden xs:inline">Quick Lit Review</span><span className="xs:hidden">Quick</span></>}
                         {activeWorkflow === 'report' && <><span>📄</span> <span className="hidden xs:inline">Research Report</span><span className="xs:hidden">Report</span></>}
-                        {activeWorkflow === 'systematic' && <><span>📋</span> <span className="hidden xs:inline">Systematic Review</span><span className="xs:hidden">Review</span></>}
-                        {activeWorkflow === 'chat' && <><span>💬</span> <span className="hidden xs:inline">Chat with papers</span><span className="xs:hidden">Chat</span></>}
+                        {activeWorkflow === 'systematic' && <><span>📋</span> <span className="hidden xs:inline">Systematic Review</span><span className="xs:hidden">Systematic</span></>}
+                        {activeWorkflow === 'chat' && <><span>💬</span> <span className="hidden xs:inline">Chat with PDFs</span><span className="xs:hidden">PDFs</span></>}
                       </div>
 
-                      {/* Right: Actions Row (Mastery Tools, Share, Export & New Chat) */}
+                      {/* Right: Actions Row */}
                       <div className="flex items-center gap-1.5 sm:gap-2 relative z-50">
-                        {/* Stats Advisor Launcher */}
+                        {/* Methodology Advisor Launcher */}
                         <button
                           onClick={() => setIsStatsModalOpen(true)}
-                          title="Statistical Test Selector & APA 7th Reporter (Skill #6)"
+                          title="Research Design & Statistical Methodology Advisor"
                           className="p-2 sm:px-3 sm:py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap min-h-[38px]"
                         >
                           <Calculator size={15} className="text-indigo-600" />
-                          <span className="hidden xl:inline">Stats Advisor</span>
+                          <span className="hidden xl:inline">Methodology</span>
                         </button>
 
                         {/* AI Disclosure Launcher */}
@@ -3932,44 +4757,58 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                           <span className="hidden xl:inline">AI Disclosure</span>
                         </button>
 
-                        {/* Scientific Pitch Suite Launcher */}
-                        <button
-                          onClick={() => setIsPitchModalOpen(true)}
-                          title="Scientific Pitch & 3-Minute Thesis (3MT) Generator (Skill #10)"
-                          className="p-2 sm:px-3 sm:py-2 bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap min-h-[38px]"
-                        >
-                          <Mic size={15} className="text-purple-600" />
-                          <span className="hidden xl:inline">Pitch Suite</span>
-                        </button>
-
                         {/* Share Button */}
                         {messages.length > 0 && (
                           <button
                             onClick={async () => {
-                              if (!sessionId && user) {
-                                try {
+                              const cleanShareTitle = deriveCleanShareTitle({
+                                messages,
+                                activePapers,
+                                query,
+                              });
+                              if (!user) {
+                                toast.error('Please sign in to create a shareable link.');
+                                return;
+                              }
+                              try {
+                                const nowIso = new Date().toISOString();
+                                if (!sessionId) {
                                   const sessionPayload = {
                                     user_id: user.id,
-                                    title: (messages[0]?.content || 'Research Audit').slice(0, 80),
+                                    title: cleanShareTitle,
                                     papers: activePapers,
                                     chat_history: messages,
                                     workflow: activeWorkflow,
-                                    created_at: new Date().toISOString(),
-                                    updated_at: new Date().toISOString()
+                                    created_at: nowIso,
+                                    updated_at: nowIso,
                                   };
-                                  const { data: inserted } = await supabase
+                                  const { data: inserted, error: insErr } = await supabase
                                     .from('audit_history')
                                     .insert(sessionPayload)
                                     .select()
                                     .single();
-                                  if (inserted?.id) {
-                                    setSessionId(inserted.id);
+                                  if (insErr || !inserted?.id) {
+                                    throw new Error(insErr?.message || 'Could not save session before sharing.');
                                   }
-                                } catch (e) {
-                                  console.error('Pre-share save error:', e);
+                                  setSessionId(inserted.id);
+                                } else {
+                                  await supabase
+                                    .from('audit_history')
+                                    .update({
+                                      title: cleanShareTitle,
+                                      papers: activePapers,
+                                      chat_history: messages,
+                                      workflow: activeWorkflow,
+                                      updated_at: nowIso,
+                                    })
+                                    .eq('id', sessionId)
+                                    .eq('user_id', user.id);
                                 }
+                                setShowShareModal(true);
+                              } catch (e) {
+                                console.error('Pre-share save error:', e);
+                                toast.error('Could not save this session before sharing. Please try again.');
                               }
-                              setShowShareModal(true);
                             }}
                             title="Share Research & Collaborate"
                             className="p-2 sm:px-3.5 sm:py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap min-h-[38px] min-w-[38px]"
@@ -3981,7 +4820,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
                         {/* Export Report Dropdown */}
                         {messages.length > 0 && (
-                          <div className="relative z-50">
+                          <div data-tour="agent-export-btn" className="relative z-50">
                             <button
                               onClick={() => setShowExportMenu(!showExportMenu)}
                               disabled={isExporting}
@@ -4122,14 +4961,21 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                             setMessages([]);
                             setChatInitiated(false);
                             setActivePapers([]);
+                            setAttachedFiles([]);
                             setActiveAttachment(null);
+                            setMentorStage('idle');
+                            setMentorTurns(0);
+                            setShortlistPapers([]);
+                            setShortlistQuery('');
+                            setShortlistRetractions({});
+                            setLiveProgressStep(null);
                             sessionStorage.removeItem('auditor_sessionId');
                             sessionStorage.removeItem('auditor_messages');
                             sessionStorage.removeItem('auditor_activePapers');
                             sessionStorage.removeItem('auditor_chatInitiated');
-                            toast.success('Started a new audit session.');
+                            toast.success('Started a new Research Agent session.');
                           }}
-                          title="Start New Chat Session"
+                          title="Start New Research Session"
                           className="p-2 sm:px-3.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-xs cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap min-h-[38px] min-w-[38px]"
                         >
                           <Plus size={16} />
@@ -4148,6 +4994,143 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                       {messages.map((msg, index) => {
                         const originalIndex = index;
                         const msgKey = msg.id || `msg-${msg.timestamp || ''}-${originalIndex}-${msg.role}`;
+
+                        // Render Stage 1 & 2 Free Research Mentor Coaching / Conversational Bubble (0 Zaps)
+                        if (msg.isMentorCoach) {
+                          const meta = msg.mentorMeta || {};
+                          const angles = meta.suggested_angles || [];
+                          const isConversationIntent = meta.intent === 'conversation';
+                          const isSearchCommandIntent = meta.intent === 'search_command';
+                          const activeSearchQ = shortlistQuery || meta.suggested_query || '';
+                          const isLatestCoach = index === messages.length - 1;
+                          return (
+                            <div key={msgKey} className="w-full 2xl:px-12 mx-auto flex flex-col gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-extrabold text-[#315CFF] uppercase tracking-widest flex items-center gap-1.5">
+                                  <Sparkles size={13} /> Research Mentor
+                                </span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  {isSearchCommandIntent
+                                    ? 'Free Paper Search · 0 Zaps'
+                                    : isConversationIntent
+                                      ? 'Free Mentor Chat · 0 Zaps'
+                                      : `Free Coaching · Turn ${meta.turns_used ?? mentorTurns}/3 · 0 Zaps`}
+                                </span>
+                              </div>
+                              <div className="p-4 sm:p-5 bg-white border border-blue-200/80 rounded-2xl rounded-tl-none shadow-xs space-y-4">
+                                <p className="text-sm text-slate-800 leading-relaxed font-medium">{msg.content}</p>
+
+                                {!isConversationIntent && !isSearchCommandIntent && angles.length > 0 && (
+                                  <div className="space-y-2">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                                      Focused Publishable Angles — Click any angle to inspect real papers (0 Zaps)
+                                    </span>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {angles.map((ang, aIdx) => {
+                                        const selectedAngle = activeSearchQ === ang.search_query;
+                                        return (
+                                          <button
+                                            key={`angle-${aIdx}`}
+                                            type="button"
+                                            disabled={isFetchingShortlist}
+                                            onClick={() => handleFetchShortlist(ang.search_query, mentorYearRange)}
+                                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer space-y-1 disabled:opacity-60 ${
+                                              selectedAngle
+                                                ? 'bg-blue-50 border-[#315CFF] ring-1 ring-[#315CFF]'
+                                                : 'bg-slate-50/70 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
+                                            }`}
+                                          >
+                                            <span className="text-xs font-extrabold text-slate-900 block leading-snug">{ang.title}</span>
+                                            {ang.gap_note && (
+                                              <span className="text-[11px] text-slate-500 block leading-snug">{ang.gap_note}</span>
+                                            )}
+                                            <span className="text-[10px] font-bold text-[#315CFF] block pt-0.5">
+                                              Search &amp; Shortlist Papers (Free) →
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Explicit Synthesis CTA only during conversational follow-up over existing sources (never when pivoting topics or commanding a new search) */}
+                                {isLatestCoach && isConversationIntent && activePapers.length > 0 && mentorStage !== 'shortlist' && !isAnalyzing && !isFetchingShortlist && (
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMentorStage('synthesizing');
+                                        executeAudit(msg.userQuestion || shortlistQuery || 'Synthesize loaded papers', activePapers, 'research', true);
+                                      }}
+                                      className="px-3.5 py-2 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                                    >
+                                      <Sparkles size={13} />
+                                      <span>Analyze Loaded Papers ({activePapers.length}) · {researchEffort === 'standard' ? '50' : researchEffort === 'advanced' ? '100' : '200'} Zaps</span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                {/* Stage 2 Permission Checkpoint (ONLY shown for research_topic refinement, never on complaints or search_command) */}
+                                {isLatestCoach && !isConversationIntent && !isSearchCommandIntent && (meta.ready_to_search || activeSearchQ) && mentorStage === 'coaching' && !isAnalyzing && (
+                                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider">
+                                        Permission Checkpoint — Ready to Search Peer-Reviewed Papers?
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        {['2021-2026', '2018-2026', 'all'].map((yr) => (
+                                          <button
+                                            key={yr}
+                                            type="button"
+                                            onClick={() => setMentorYearRange(yr)}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                              mentorYearRange === yr
+                                                ? 'bg-slate-900 text-white'
+                                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            {yr === 'all' ? 'All Years' : yr}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    <input
+                                      type="text"
+                                      value={activeSearchQ}
+                                      onChange={(e) => setShortlistQuery(e.target.value)}
+                                      placeholder="Refine search keywords before pulling papers..."
+                                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#315CFF]"
+                                    />
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={isFetchingShortlist || !activeSearchQ.trim()}
+                                        onClick={() => handleFetchShortlist(activeSearchQ, mentorYearRange)}
+                                        className="px-4 py-2 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                                      >
+                                        {isFetchingShortlist ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+                                        <span>Yes, Search Papers (Free)</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isAnalyzing || !activeSearchQ.trim()}
+                                        onClick={() => handleFastTrackAnalyze(activeSearchQ)}
+                                        className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                                      >
+                                        <Zap size={13} />
+                                        <span>Search &amp; Analyze Now · {researchEffort === 'standard' ? '50' : researchEffort === 'advanced' ? '100' : '200'} Zaps</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        }
+
                         return (
                           <AuditorChatMessage
                             key={msgKey}
@@ -4205,171 +5188,184 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                             onExportExcel={(content) => handleExportToExcel(content)}
                             showRightPane={showRightPane}
                             onToggleRightPane={() => setShowRightPane(prev => !prev)}
+                            onOpenWritingStudio={(content) =>
+                              navigate('/writing-studio', {
+                                state: {
+                                  draftText: content,
+                                  activeSources: activePapers,
+                                  autoRunCheck: true,
+                                },
+                              })
+                            }
+                            onShareToLab={(content) => {
+                              const cleaned = String(content || '')
+                                .split(/\r?\n/)
+                                .filter((line) => !line.trim().toUpperCase().startsWith('RELEVANCE:::'))
+                                .join('\n');
+                              setLabSharePayload({
+                                title: query || (messages.find((m) => m.role === 'user')?.content || 'Research Agent Report').slice(0, 100),
+                                content: cleaned,
+                              });
+                            }}
                           />
                         );
                       })}
 
-                      {isAnalyzing && (
-                        <div className="w-full w-full 2xl:px-12 mx-auto flex flex-col gap-2">
-                          <div className="flex flex-col gap-1.5 items-start w-full">
-                            <span className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                              Research Agent
-                              {researchEffort === 'deep' && (
-                                <span className="bg-slate-900/10 text-slate-700 px-1.5 py-0.5 rounded text-[10px] tracking-widest font-black flex items-center gap-1">
-                                  <div className="w-1.5 h-1.5 rounded-full bg-slate-700 animate-pulse" /> Deep Tier
-                                </span>
-                              )}
+                      {/* Free Coaching or Shortlist Fetching Subtle Loader */}
+                      {(isCoaching || isFetchingShortlist) && (
+                        <div className="w-full 2xl:px-12 mx-auto">
+                          <div className="p-4 bg-white border border-blue-200/80 rounded-2xl shadow-xs flex items-center gap-3 text-xs font-bold text-slate-700">
+                            <Loader2 size={16} className="animate-spin text-[#315CFF] shrink-0" />
+                            <span>
+                              {isCoaching
+                                ? 'Research Mentor is refining focused publishable angles (0 Zaps)...'
+                                : 'Searching peer-reviewed databases & checking DOI integrity (0 Zaps)...'}
                             </span>
-                            
-                            {researchEffort === 'deep' ? (
-                              <div className="p-5 bg-slate-900/5 backdrop-blur-sm border border-slate-200/50 rounded-2xl rounded-tl-none max-w-[90%] w-full shadow-sm space-y-4">
-                                <div className="flex flex-col items-center justify-center gap-4 py-4">
-                                  <Loader2 size={24} className="animate-spin text-slate-500" />
-                                  <div className="flex flex-col items-center text-center">
-                                    <span className="text-slate-800 font-semibold tracking-wide text-sm">{activeStep}</span>
-                                    <span className="text-slate-400 text-xs font-mono mt-1">{(typeof thinkingTime === 'number' ? thinkingTime : 0).toFixed(1)}s elapsed</span>
-                                  </div>
-                                </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Stage 3: Collaborative Paper Shortlist Review Card */}
+                      {mentorStage === 'shortlist' && !isAnalyzing && !isFetchingShortlist && (
+                        <div className="w-full 2xl:px-12 mx-auto">
+                          <div className="p-5 bg-white border border-indigo-200 rounded-2xl shadow-sm space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                              <div>
+                                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 block">
+                                  Stage 3 · Collaborative Paper Shortlist (0 Zaps Spent)
+                                </span>
+                                <h3 className="text-sm font-extrabold text-slate-900">
+                                  Review Selected Papers ({shortlistPapers.length})
+                                </h3>
                               </div>
-                            ) : (
-                              <div className="p-5 bg-white border border-slate-200 rounded-2xl rounded-tl-none max-w-[90%] w-full shadow-sm space-y-3.5">
-                                <div className="flex items-center gap-3">
-                                  {searchStatus === 'searching' ? (
-                                    <Sparkles size={15} className="animate-spin text-emerald-600 shrink-0" />
-                                  ) : (
-                                    <Check size={14} className="text-emerald-600 font-black shrink-0" />
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'searching' ? 'text-slate-900' : 'text-slate-500'}`}>
-                                      1. Cognitive Intent Analysis & Entity Extraction
-                                    </span>
-                                    {cognitiveInfo?.main_entity ? (
-                                      <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
-                                        <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-bold">
-                                          Entity: {cognitiveInfo.main_entity}
-                                        </span>
-                                        <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-semibold">
-                                          Intent: {cognitiveInfo.intent}
-                                        </span>
-                                      </div>
-                                    ) : (
-                                      <span className="text-xs text-slate-400 font-mono">
-                                        {cognitiveStep || 'Analyzing research objective...'}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => document.getElementById('shortlist-pdf-input')?.click()}
+                                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                >
+                                  <Paperclip size={12} /> + Attach PDF
+                                </button>
+                                <input
+                                  id="shortlist-pdf-input"
+                                  type="file"
+                                  accept=".pdf"
+                                  onChange={handlePdfFileUpload}
+                                  className="hidden"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowLibraryModal(true)}
+                                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                >
+                                  <Folder size={12} /> + Saved Papers
+                                </button>
+                              </div>
+                            </div>
 
-                                <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-                                  {searchStatus === 'searching' ? (
-                                    <RefreshCw size={14} className="animate-spin text-slate-600 shrink-0" />
-                                  ) : (
-                                    <Check size={14} className="text-emerald-600 font-black shrink-0" />
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'searching' ? 'text-slate-900' : 'text-slate-500'}`}>
-                                      2. Pluggable Multi-Database Retrieval
-                                    </span>
-                                    {cognitiveInfo?.total_retrieved !== undefined && (
-                                      <span className="text-xs text-slate-400 font-mono">
-                                        Retrieved {cognitiveInfo.total_retrieved} documents across 12 academic sources
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-                                  {searchStatus === 'searching' ? (
-                                    <Sparkles size={14} className="animate-pulse text-amber-500 shrink-0" />
-                                  ) : (
-                                    <Check size={14} className="text-emerald-600 font-black shrink-0" />
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'searching' ? 'text-slate-900' : 'text-slate-500'}`}>
-                                      3. Ruthless Relevance Scoring & Entity Validation
-                                    </span>
-                                    {cognitiveInfo?.total_validated !== undefined ? (
-                                      <div className="flex items-center gap-2 text-xs font-medium">
-                                        <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                          Validated {cognitiveInfo.total_validated} high-relevance papers
+                            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                              {shortlistPapers.map((p, idx) => {
+                                const pKey = p.pmid || p.id || idx;
+                                const doiVal = (p.doi || p.full_metadata?.doi || '').trim();
+                                const ret = doiVal ? shortlistRetractions[doiVal] : null;
+                                return (
+                                  <div
+                                    key={pKey}
+                                    className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex items-start justify-between gap-3"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[10px] font-black text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                                          [{idx + 1}]
                                         </span>
-                                        {cognitiveInfo.rejected_count > 0 && (
-                                          <span className="text-slate-400 font-normal">
-                                            (Filtered {cognitiveInfo.rejected_count} off-topic)
+                                        {p.year && (
+                                          <span className="text-[10px] font-bold text-slate-500">{p.year}</span>
+                                        )}
+                                        {p.journal_quartile && (
+                                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
+                                            {p.journal_quartile}
+                                          </span>
+                                        )}
+                                        {ret?.is_retracted && (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-black text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">
+                                            <AlertTriangle size={10} /> Retracted / Concern
                                           </span>
                                         )}
                                       </div>
-                                    ) : (
-                                      <span className="text-xs text-slate-400 font-mono">
-                                        Filtering irrelevant documents...
-                                      </span>
-                                    )}
+                                      <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">{p.title}</p>
+                                      <p className="text-[10px] text-slate-500 truncate">{p.journal || 'Peer-Reviewed / Uploaded Source'}</p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveShortlistPaper(pKey)}
+                                      title="Remove irrelevant paper"
+                                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                                    >
+                                      <X size={14} />
+                                    </button>
                                   </div>
-                                </div>
+                                );
+                              })}
+                            </div>
 
-                                <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-                                  {searchStatus === 'analyzing' ? (
-                                    <Sparkles size={14} className="animate-spin text-emerald-600 shrink-0" />
-                                  ) : (
-                                    <Check size={14} className="text-emerald-600 font-black shrink-0" />
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'analyzing' ? 'text-slate-900' : 'text-slate-400'}`}>
-                                      4. Evidence Synthesis & Context Map Building
-                                    </span>
-                                    {cognitiveInfo?.total_papers_in_context ? (
-                                      <span className="text-xs text-slate-500 font-mono">
-                                        Synthesized {cognitiveInfo.total_papers_in_context} papers into structured Context Map
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs text-slate-400 font-mono">
-                                        Synthesizing research evidence & building context...
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                              <span className="text-[11px] text-slate-500 font-medium">
+                                Remove off-topic papers or add PDFs before generating synthesis.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={handleGenerateFromShortlist}
+                                className="px-5 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] text-white rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer shadow-sm flex items-center gap-2"
+                              >
+                                <Sparkles size={14} />
+                                <span>
+                                  Generate Evidence Review · {researchEffort === 'standard' ? '50' : researchEffort === 'advanced' ? '100' : '200'} Zaps
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
-                                <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-                                  {searchStatus === 'analyzing' ? (
-                                    <RefreshCw size={14} className="animate-spin text-slate-600 shrink-0" />
-                                  ) : (
-                                    <Check size={14} className="text-emerald-600 font-black shrink-0" />
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'analyzing' ? 'text-slate-900' : 'text-slate-400'}`}>
-                                      5. Grounded AI Generation & Hallucination Guard
-                                    </span>
-                                    <span className="text-xs text-slate-400 font-mono">
-                                      Generating grounded research response & applying citation anchors
-                                    </span>
-                                  </div>
-                                </div>
+                      {isAnalyzing && (
+                        <div className="w-full 2xl:px-12 mx-auto flex flex-col gap-2">
+                          <div className="flex flex-col gap-1.5 items-start w-full">
+                            <span className="text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                              Research Agent
+                              {researchEffort === 'deep' && (
+                                <span className="bg-slate-900/10 text-slate-700 px-1.5 py-0.5 rounded text-[10px] tracking-widest font-black flex items-center gap-1">
+                                  Deep Tier · {(typeof thinkingTime === 'number' ? thinkingTime : 0).toFixed(0)}s
+                                </span>
+                              )}
+                            </span>
 
-                                <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-                                  {searchStatus === 'analyzing' ? (
-                                    <Sparkles size={14} className="animate-pulse text-indigo-600 shrink-0" />
-                                  ) : (
-                                    <span className="w-4 h-4 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-400 shrink-0">6</span>
-                                  )}
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className={`text-sm font-bold ${searchStatus === 'analyzing' ? 'text-slate-900' : 'text-slate-400'}`}>
-                                      6. Adaptive Visualization Planning & Chart Routing
-                                    </span>
-                                    {cognitiveInfo?.viz_plan ? (
-                                      <span className="text-xs text-slate-500 font-mono">
-                                        {cognitiveInfo.viz_plan.should_visualize 
-                                          ? `Rendering ${cognitiveInfo.viz_plan.engine} (${cognitiveInfo.viz_plan.type}) diagram`
-                                          : 'Visual skipped: pure narrative response selected'}
-                                      </span>
+                            {/* Reassuring 4-Step Real-Time Evidence Progress */}
+                            <div className="p-4 sm:p-5 bg-white border border-slate-200 rounded-2xl rounded-tl-none max-w-[92%] w-full shadow-xs space-y-2.5">
+                              {[
+                                { id: 1, label: 'Reading full abstracts & passages from uploaded PDFs' },
+                                { id: 2, label: 'Checking cited papers for retractions & metadata integrity' },
+                                { id: 3, label: 'Building your Structured Evidence Comparison Table & Research Gaps' },
+                                { id: 4, label: 'Verifying claims against source passages' },
+                              ].map((st) => {
+                                const currentStepNum = liveProgressStep?.step || 1;
+                                const isDone = currentStepNum > st.id;
+                                const isCurrent = currentStepNum === st.id;
+                                return (
+                                  <div key={st.id} className="flex items-center gap-3">
+                                    {isDone ? (
+                                      <CheckCircle size={15} className="text-emerald-600 shrink-0" />
+                                    ) : isCurrent ? (
+                                      <Loader2 size={15} className="animate-spin text-[#315CFF] shrink-0" />
                                     ) : (
-                                      <span className="text-xs text-slate-400 font-mono">
-                                        Planning adaptive research visualizations & analytical diagrams...
-                                      </span>
+                                      <span className="w-3.5 h-3.5 rounded-full border border-slate-300 bg-slate-50 shrink-0" />
                                     )}
+                                    <span className={`text-xs sm:text-sm font-semibold ${isCurrent ? 'text-slate-900' : isDone ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                      {isCurrent && liveProgressStep?.message ? liveProgressStep.message : st.label}
+                                    </span>
                                   </div>
-                                </div>
-                              </div>
-                            )}
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
                       )}
@@ -4503,7 +5499,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                 <div>
                                   <span className="text-slate-400 uppercase block text-[9px] tracking-wider mb-0.5 font-bold">Identifiers</span>
                                   <span className="text-slate-800 font-medium truncate block">
-                                    {selectedDetailPaper.pmid ? `PMID: ${selectedDetailPaper.pmid}` : selectedDetailPaper.doi ? `DOI: ${selectedDetailPaper.doi}` : '—'}
+                                    {formatPaperIdentifier(selectedDetailPaper)}
                                   </span>
                                 </div>
                               </div>
@@ -4680,6 +5676,11 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                     </div>
 
                                     <div className="text-sm text-slate-450 mt-1.5 flex flex-wrap gap-x-2 gap-y-1 items-center font-semibold">
+                                      {paper.doi && shortlistRetractions[paper.doi]?.is_retracted && (
+                                        <span className="inline-flex items-center gap-1 h-5 px-2 rounded text-[10px] font-black bg-red-50 text-red-700 border border-red-200 font-sans">
+                                          <AlertTriangle size={10} /> Retracted
+                                        </span>
+                                      )}
                                       {paper.journal_quartile && (
                                         <span className="inline-flex items-center justify-center h-5 px-1.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-100 font-sans">
                                           {paper.journal_quartile}
@@ -4969,7 +5970,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           isOpen={showShareModal}
           onClose={() => setShowShareModal(false)}
           sessionId={sessionId}
-          sessionTitle={messages[0]?.content?.slice(0, 60) || 'Research Audit'}
+          sessionTitle={deriveCleanShareTitle({ messages, activePapers, query })}
+          discipline={profile?.academic_field || user?.user_metadata?.academic_field || ''}
+          paperCount={activePapers.length}
+          papers={activePapers}
+          chatHistory={messages}
+          workflow={activeWorkflow}
           user={user}
         />
 
@@ -5058,6 +6064,13 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           defaultTopic={query || (activePapers[0]?.title || '')}
           articles={activePapers}
           academicField={profile?.academic_field || 'General Research'}
+        />
+        <ShareToLabModal
+          isOpen={Boolean(labSharePayload)}
+          onClose={() => setLabSharePayload(null)}
+          itemType="report"
+          defaultTitle={labSharePayload?.title || ''}
+          content={labSharePayload?.content || ''}
         />
       </div>
     </WorkspaceLayout>

@@ -352,7 +352,7 @@ export const ChatInput = React.memo(({
               onChange={(e) => setLocalQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               rows={1}
-              placeholder={uploadingPdf ? "Uploading document... please wait" : isAnalyzing ? "Research Agent is analyzing & synthesizing..." : "Type @ or / to invoke Scientific Skills (e.g. @circuit, @chem, @math)..."}
+              placeholder={uploadingPdf ? "Uploading document... please wait" : isAnalyzing ? "Research Agent is analyzing & synthesizing..." : "Ask a follow-up, refine your angle, or upload a PDF (up to 25 MB)..."}
               disabled={isInputDisabled}
               className="w-full bg-transparent text-slate-800 text-sm md:text-base placeholder-slate-400 focus:outline-none py-1 resize-none overflow-y-auto max-h-44 min-h-[40px] disabled:opacity-50 font-sans leading-relaxed break-words whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word] min-w-0"
             />
@@ -408,7 +408,6 @@ export const ChatInput = React.memo(({
                           </div>
                         </button>
 
-                        {activeWorkflow !== 'research' && (
                           <button
                             type="button"
                             onClick={() => {
@@ -423,7 +422,6 @@ export const ChatInput = React.memo(({
                               <span className="text-[9px] text-slate-500">Saved articles</span>
                             </div>
                           </button>
-                        )}
                       </div>
 
                       {/* Section 2: Scientific Visual Engines & Skills */}
@@ -467,8 +465,8 @@ export const ChatInput = React.memo(({
 
             <div className="flex items-center gap-3 ml-auto">
               
-              {/* Effort Selector Popover - Only for Chat with Paper & Research Agent */}
-              {(activeWorkflow === 'chat' || activeWorkflow === 'research') && (
+              {/* Effort Selector Popover */}
+              {['chat', 'research', 'quick', 'systematic'].includes(activeWorkflow) && (
                 <div className="relative shrink-0" ref={effortMenuRef}>
                   <button
                     type="button"
@@ -480,7 +478,7 @@ export const ChatInput = React.memo(({
                     className={`px-3 py-1.5 rounded-full text-xs font-black transition-all flex items-center gap-1.5 bg-indigo-600 text-white shadow-xs shrink-0 whitespace-nowrap ${isInputDisabled ? 'opacity-40 cursor-not-allowed select-none' : 'hover:bg-indigo-700 cursor-pointer'}`}
                     title={isInputDisabled ? "Tier switching disabled while uploading/analyzing" : "Select Research Effort Tier"}
                   >
-                    {researchEffort === 'standard' ? 'Standard ⚡' : researchEffort === 'advanced' ? 'Advanced ✨' : 'Deep 🧠'}
+                    {researchEffort === 'standard' ? 'Standard ⚡ · 50 Zaps' : researchEffort === 'advanced' ? 'Advanced ✨ · 100 Zaps' : 'Deep 🧠 · 200 Zaps'}
                   </button>
                   <AnimatePresence>
                     {showEffortMenu && !isInputDisabled && (

@@ -1,18 +1,41 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabaseClient'
 import { BASE_URL } from './utils/api'
+import { buildShareUrl } from './utils/shareUtils'
 import { handlePasswordResetDeviceOverride } from './utils/deviceSync'
 import { validatePassword } from './utils/passwordPolicy'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   User, Lock, Mail, Loader2, Save, Compass, X, ShieldCheck, 
   Database, Laptop, Smartphone, Check, Eye, EyeOff, FileDown, 
-  Trash2, Key, GraduationCap, Building2, BookOpen, ExternalLink
+  Trash2, Key, GraduationCap, Building2, BookOpen, ExternalLink,
+  HelpCircle, RotateCcw, ArrowRight, Bell, Send, Sparkles, Globe, PlayCircle
 } from 'lucide-react'
 import WorkspaceLayout from './components/WorkspaceLayout'
 import InterestSelector from './components/intelligence/InterestSelector'
+import {
+  getPreferredCitationStyle,
+  SUPPORTED_CITATION_STYLES
+} from './utils/citationUtils'
+import {
+  canPersistPreferences,
+  getEffectiveConsent,
+  openCookiePreferences,
+  subscribeToConsentChanges,
+} from './utils/cookieConsent'
+import {
+  PORTAL_GUIDE_LIST,
+  hasSeenPageGuide,
+  resetPageGuide,
+  resetAllPageGuides
+} from './utils/pageGuideConfig'
+import {
+  fetchWelcomeTutorialConfig,
+  isValidYoutubeVideoId,
+  openFounderWelcomeModal
+} from './utils/welcomeTutorial'
 
 const ACADEMIC_STATUS_OPTIONS = [
   'Undergraduate Student',
@@ -21,8 +44,11 @@ const ACADEMIC_STATUS_OPTIONS = [
   'Postdoctoral Fellow',
   'Assistant Professor',
   'Principal Investigator / Professor',
+  'Industry Researcher',
   'Independent Researcher'
 ]
+
+const CUSTOM_FIELD_OPTION = 'Other (Custom Field)'
 
 const ACADEMIC_FIELDS = [
   'Genetic Eng. & Biotech (GEB)',
@@ -32,26 +58,53 @@ const ACADEMIC_FIELDS = [
   'Physics & Astronomy',
   'Chemistry & Materials Science',
   'Engineering & Technology',
+  'Business, Finance & Economics',
   'Social & Behavioral Sciences',
+  'Psychology & Neuroscience',
   'Law & Legal Studies',
+  'Public Policy & International Relations',
   'Environmental Sciences',
-  'Mathematics & Statistics'
+  'Mathematics & Statistics',
+  'Humanities, Arts & History',
+  'Education & Pedagogy',
+  CUSTOM_FIELD_OPTION
 ]
+
+const FIELD_TO_DISCIPLINES_MAP = {
+  'Genetic Eng. & Biotech (GEB)': ['Molecular Biology & Genetics', 'Genomics & Precision Medicine'],
+  'Pharmacy & Pharmacology': ['Pharmacology & Drug Discovery'],
+  'Computer Science & AI': ['Artificial Intelligence & Machine Learning', 'Data Science & Big Data Analytics'],
+  'Medicine & Biomedical Sciences': ['Clinical Medicine & Epidemiology', 'Public Health & Global Medicine'],
+  'Physics & Astronomy': ['Quantum Computing & Physics', 'Astrophysics & Cosmology'],
+  'Chemistry & Materials Science': ['Organic & Inorganic Chemistry', 'Materials Science & Nanotechnology'],
+  'Engineering & Technology': ['Structural Engineering & Smart Materials', 'Robotics & Autonomous Systems'],
+  'Business, Finance & Economics': ['Econometrics & Microeconomics', 'Macroeconomics & Monetary Policy'],
+  'Social & Behavioral Sciences': ['Social Psychology & Sociology'],
+  'Psychology & Neuroscience': ['Neuroscience & Brain Science', 'Cognitive Science & Psychology'],
+  'Law & Legal Studies': ['Philosophy of Mind & AI Ethics'],
+  'Public Policy & International Relations': ['Macroeconomics & Monetary Policy'],
+  'Environmental Sciences': ['Climate Change & Environmental Science'],
+  'Mathematics & Statistics': ['Applied Mathematics & Chaos Theory', 'Data Science & Big Data Analytics'],
+  'Humanities, Arts & History': ['Social Psychology & Sociology'],
+  'Education & Pedagogy': ['Developmental Psychology'],
+}
 
 const CITATION_STYLES = [
   { id: 'apa', name: 'APA 7th Edition (Author, Year)' },
   { id: 'ieee', name: 'IEEE (Numbered References)' },
-  { id: 'nature', name: 'Nature Style (Superscript)' },
-  { id: 'harvard', name: 'Harvard Reference Format' },
   { id: 'mla', name: 'MLA 9th Edition' },
-  { id: 'vancouver', name: 'Vancouver Medical Format' }
+  { id: 'chicago', name: 'Chicago (Notes & Bibliography)' },
+  { id: 'harvard', name: 'Harvard Reference Format' },
+  { id: 'bibtex', name: 'BibTeX (LaTeX / Zotero)' }
 ]
 
 const Settings = ({ user }) => {
   const navigate = useNavigate()
-  
-  // Navigation Tabs: 'profile', 'intelligence', 'security', 'data'
-  const [activeTab, setActiveTab] = useState('profile')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialTab = searchParams.get('tab') || 'profile'
+
+  // Navigation Tabs: 'profile', 'intelligence', 'security', 'data', 'notifications', 'tutorials'
+  const [activeTab, setActiveTab] = useState(initialTab)
   
   // Loading & Saving States
   const [loading, setLoading] = useState(true)
@@ -63,20 +116,69 @@ const Settings = ({ user }) => {
   const [fullName, setFullName] = useState('')
   const [academicStatus, setAcademicStatus] = useState('')
   const [academicField, setAcademicField] = useState('')
+  const [customAcademicField, setCustomAcademicField] = useState('')
   const [institution, setInstitution] = useState('')
   const [orcidId, setOrcidId] = useState('')
   const [googleScholarUrl, setGoogleScholarUrl] = useState('')
 
   // Tab 2: Research Intelligence & Feeds
-  const [userInterests, setUserInterests] = useState({ disciplines: [] })
+  const [userInterests, setUserInterests] = useState({ disciplines: [], keywords: [] })
   const [showInterestModal, setShowInterestModal] = useState(false)
-  const [citationStyle, setCitationStyle] = useState(() => localStorage.getItem('scholarhub_citation_style') || 'apa')
+  const [citationStyle, setCitationStyle] = useState(() => getPreferredCitationStyle())
 
   // Tab 3: Security & Connected Devices
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [devices, setDevices] = useState([])
+
+  // Tab 4: Live Cookie & Privacy Consent State
+  const [cookieConsentState, setCookieConsentState] = useState(() => getEffectiveConsent())
+
+  useEffect(() => {
+    return subscribeToConsentChanges((nextConsent) => {
+      setCookieConsentState(nextConsent)
+    })
+  }, [])
+
+  // Tab 5: Interactive Tutorials
+  const [guideStateVersion, setGuideStateVersion] = useState(0)
+  const [tutorialsRestarted, setTutorialsRestarted] = useState(false)
+  const [founderTutorialConfig, setFounderTutorialConfig] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    if (activeTab === 'tutorials') {
+      fetchWelcomeTutorialConfig().then((cfg) => {
+        if (active) setFounderTutorialConfig(cfg || null)
+      })
+    }
+    return () => { active = false }
+  }, [activeTab])
+
+  // Tab 6: Weekly Digest & In-App Reminder Preferences
+  const [weeklyDigestEnabled, setWeeklyDigestEnabled] = useState(true)
+  const [inAppRemindersEnabled, setInAppRemindersEnabled] = useState(true)
+  const [savingPrefs, setSavingPrefs] = useState(false)
+  const [isFounderAdmin, setIsFounderAdmin] = useState(false)
+  const [autoSendEnabled, setAutoSendEnabled] = useState(false)
+  const [dailyCap, setDailyCap] = useState(65)
+  const [previewField, setPreviewField] = useState('')
+  const [sendingPreview, setSendingPreview] = useState(false)
+  const [previewResult, setPreviewResult] = useState(null)
+
+  // Opt-In Public Researcher Profile (/researcher/<username>) — OFF by default
+  const [publicProfileEnabled, setPublicProfileEnabled] = useState(false)
+  const [publicUsername, setPublicUsername] = useState('')
+  const [publicBio, setPublicBio] = useState('')
+  const [savingPublicProfile, setSavingPublicProfile] = useState(false)
+
+  useEffect(() => {
+    const urlTab = searchParams.get('tab')
+    if (urlTab && ['profile', 'intelligence', 'security', 'data', 'notifications', 'tutorials'].includes(urlTab)) {
+      setActiveTab(urlTab)
+    }
+  }, [searchParams])
 
   // Fetch Connected Devices
   const fetchDevices = useCallback(async () => {
@@ -102,23 +204,66 @@ const Settings = ({ user }) => {
 
       const { data: profile } = await supabase
         .from('profiles')
-        .select('full_name, academic_field, academic_status')
+        .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url')
         .eq('id', user.id)
         .maybeSingle()
 
-      if (profile) {
-        setFullName(profile.full_name || user.user_metadata?.full_name || user.user_metadata?.name || '')
-        setAcademicField(profile.academic_field || user.user_metadata?.academic_field || '')
-        setAcademicStatus(profile.academic_status || user.user_metadata?.academic_status || '')
+      const loadedName = profile?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || ''
+      const loadedField = profile?.academic_field || user.user_metadata?.academic_field || ''
+      const loadedStatus = profile?.academic_status || user.user_metadata?.academic_status || ''
+      const presetFieldsOnly = ACADEMIC_FIELDS.filter((f) => f !== CUSTOM_FIELD_OPTION)
+
+      setFullName(loadedName)
+      setAcademicStatus(loadedStatus)
+      if (loadedField && !presetFieldsOnly.includes(loadedField)) {
+        setAcademicField(CUSTOM_FIELD_OPTION)
+        setCustomAcademicField(loadedField)
       } else {
-        setFullName(user.user_metadata?.full_name || user.user_metadata?.name || '')
-        setAcademicField(user.user_metadata?.academic_field || '')
-        setAcademicStatus(user.user_metadata?.academic_status || '')
+        setAcademicField(loadedField)
+        setCustomAcademicField('')
       }
 
-      setInstitution(user.user_metadata?.institution || '')
-      setOrcidId(user.user_metadata?.orcid_id || '')
-      setGoogleScholarUrl(user.user_metadata?.google_scholar_url || '')
+      setInstitution(profile?.institution || user.user_metadata?.institution || '')
+      setOrcidId(profile?.orcid_id || user.user_metadata?.orcid_id || '')
+      setGoogleScholarUrl(profile?.google_scholar_url || user.user_metadata?.google_scholar_url || '')
+
+      // Fetch Retention / Email & Notification Preferences
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (session?.access_token) {
+          const prefRes = await fetch(`${BASE_URL}/api/retention/preferences`, {
+            headers: { Authorization: `Bearer ${session.access_token}` }
+          })
+          if (prefRes.ok) {
+            const pData = await prefRes.json()
+            setWeeklyDigestEnabled(pData.weekly_digest_enabled !== false)
+            setInAppRemindersEnabled(pData.in_app_reminders_enabled !== false)
+            setIsFounderAdmin(Boolean(pData.is_admin))
+            setAutoSendEnabled(Boolean(pData.auto_send_enabled))
+            if (pData.daily_cap) setDailyCap(pData.daily_cap)
+          }
+        }
+      } catch (e) {
+        console.error('Error fetching retention preferences:', e)
+      }
+
+      // Fetch Opt-In Public Researcher Profile Settings
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (session?.access_token) {
+          const pubRes = await fetch(`${BASE_URL}/api/profile/public-settings`, {
+            headers: { Authorization: `Bearer ${session.access_token}` }
+          })
+          if (pubRes.ok) {
+            const pubData = await pubRes.json()
+            setPublicProfileEnabled(Boolean(pubData.public_profile_enabled))
+            setPublicUsername(pubData.public_username || '')
+            setPublicBio(pubData.public_bio || '')
+          }
+        }
+      } catch {
+        // quiet fallback
+      }
 
       // Fetch User Research Interests
       try {
@@ -156,18 +301,31 @@ const Settings = ({ user }) => {
   // Save Tab 1: Profile & Identity
   const handleSaveProfile = async (e) => {
     e.preventDefault()
+    const effectiveField = academicField === CUSTOM_FIELD_OPTION
+      ? customAcademicField.trim()
+      : academicField.trim()
+
+    if (academicField === CUSTOM_FIELD_OPTION && !effectiveField) {
+      toast.error('Please enter your custom academic field.')
+      return
+    }
+
+    const cleanOrcid = orcidId.trim()
+    const cleanScholar = googleScholarUrl.trim()
+    const cleanInstitution = institution.trim()
+
     setSavingProfile(true)
 
     try {
       // 1. Update Supabase Auth User Metadata
       const { error: authError } = await supabase.auth.updateUser({
         data: {
-          full_name: fullName,
-          academic_field: academicField,
-          academic_status: academicStatus,
-          institution: institution,
-          orcid_id: orcidId,
-          google_scholar_url: googleScholarUrl
+          full_name: fullName.trim(),
+          academic_field: effectiveField,
+          academic_status: academicStatus.trim(),
+          institution: cleanInstitution,
+          orcid_id: cleanOrcid,
+          google_scholar_url: cleanScholar
         }
       })
       if (authError) throw authError
@@ -176,23 +334,87 @@ const Settings = ({ user }) => {
       const { error: profileError } = await supabase
         .from('profiles')
         .update({
-          full_name: fullName,
-          academic_field: academicField,
-          academic_status: academicStatus,
+          full_name: fullName.trim(),
+          academic_field: effectiveField,
+          academic_status: academicStatus.trim(),
+          institution: cleanInstitution,
+          orcid_id: cleanOrcid,
+          google_scholar_url: cleanScholar,
           updated_at: new Date().toISOString()
         })
         .eq('id', user.id)
 
       if (profileError) throw profileError
 
-      // 3. Dispatch global sync event
+      // 3. Bidirectional sync with user_interests for News Hub, Digest & Opportunities
+      if (effectiveField) {
+        const mappedDiscs = FIELD_TO_DISCIPLINES_MAP[effectiveField] || [effectiveField]
+        const existingDiscs = Array.isArray(userInterests?.disciplines) ? userInterests.disciplines : []
+        const mergedDiscs = [...new Set([...mappedDiscs, ...existingDiscs])].slice(0, 7)
+        const existingKws = Array.isArray(userInterests?.keywords) ? userInterests.keywords : []
+        const mergedKws = [...new Set([effectiveField, ...existingKws])].slice(0, 10)
+
+        setUserInterests((prev) => ({ ...prev, disciplines: mergedDiscs, keywords: mergedKws }))
+        try {
+          const { data: { session } } = await supabase.auth.getSession()
+          if (session?.access_token) {
+            await fetch(`${BASE_URL}/api/intelligence/user-interests`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${session.access_token}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                disciplines: mergedDiscs,
+                keywords: mergedKws,
+                preferred_types: userInterests?.preferred_types || []
+              })
+            })
+          }
+        } catch (syncErr) {
+          console.warn('[Settings] Could not sync research interests:', syncErr)
+        }
+      }
+
+      // 4. Dispatch global sync events
       window.dispatchEvent(new Event('credits_updated'))
-      toast.success('Academic profile updated successfully!')
+      window.dispatchEvent(new Event('profileUpdated'))
+      toast.success('Academic profile & research interests synced!')
     } catch (err) {
       console.error('Profile update error:', err)
       toast.error(err.message || 'Failed to update profile.')
     } finally {
       setSavingProfile(false)
+    }
+  }
+
+  const handleSavePublicProfileSettings = async () => {
+    setSavingPublicProfile(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Authentication required')
+      const res = await fetch(`${BASE_URL}/api/profile/public-settings`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          public_profile_enabled: publicProfileEnabled,
+          public_username: publicUsername.trim(),
+          public_bio: publicBio.trim()
+        })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || 'Could not update Public Profile settings.')
+      setPublicProfileEnabled(Boolean(data.public_profile_enabled))
+      setPublicUsername(data.public_username || '')
+      setPublicBio(data.public_bio || '')
+      toast.success(data.public_profile_enabled ? 'Public Researcher Profile saved & enabled!' : 'Public Researcher Profile saved (currently private).')
+    } catch (err) {
+      toast.error(err.message || 'Failed to save Public Profile settings.')
+    } finally {
+      setSavingPublicProfile(false)
     }
   }
 
@@ -219,6 +441,7 @@ const Settings = ({ user }) => {
   }
 
   const handleSaveInterestsFromModal = async (newDisciplines) => {
+    const existingKws = Array.isArray(userInterests?.keywords) ? userInterests.keywords : []
     setUserInterests(prev => ({ ...prev, disciplines: newDisciplines }))
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -229,8 +452,13 @@ const Settings = ({ user }) => {
             'Authorization': `Bearer ${session.access_token}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ disciplines: newDisciplines })
+          body: JSON.stringify({
+            disciplines: newDisciplines,
+            keywords: existingKws,
+            preferred_types: userInterests?.preferred_types || []
+          })
         })
+        window.dispatchEvent(new Event('profileUpdated'))
         toast.success('Research interests updated')
       }
     } catch (e) {
@@ -241,9 +469,14 @@ const Settings = ({ user }) => {
   }
 
   const handleSaveCitationStyle = (styleId) => {
-    setCitationStyle(styleId)
-    localStorage.setItem('scholarhub_citation_style', styleId)
-    toast.success('Default citation format updated')
+    const clean = SUPPORTED_CITATION_STYLES.includes(styleId) ? styleId : 'apa'
+    setCitationStyle(clean)
+    if (canPersistPreferences()) {
+      localStorage.setItem('scholarhub_citation_style', clean)
+      toast.success('Default citation format updated')
+    } else {
+      toast.info('Citation format applied for this session. Enable Workspace Preferences in Cookie Preferences to save across visits.')
+    }
   }
 
   // Save Tab 3: Security & Password Update
@@ -336,6 +569,82 @@ const Settings = ({ user }) => {
     toast.success('Local application cache cleared.')
   }
 
+  const handleToggleRetentionPref = async (fieldKey, nextVal) => {
+    if (savingPrefs) return
+    const prevDigest = weeklyDigestEnabled
+    const prevBell = inAppRemindersEnabled
+    if (fieldKey === 'weekly_digest_enabled') setWeeklyDigestEnabled(nextVal)
+    if (fieldKey === 'in_app_reminders_enabled') setInAppRemindersEnabled(nextVal)
+
+    setSavingPrefs(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Session expired')
+      const res = await fetch(`${BASE_URL}/api/retention/preferences`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ [fieldKey]: nextVal })
+      })
+      if (!res.ok) throw new Error('Could not save preference')
+      window.dispatchEvent(new Event('scholarhub:reminders-updated'))
+      toast.success(
+        fieldKey === 'weekly_digest_enabled'
+          ? (nextVal ? 'Weekly Discipline Digest enabled.' : 'Weekly Discipline Digest paused.')
+          : (nextVal ? 'In-app reminders enabled.' : 'In-app reminders muted.')
+      )
+    } catch (err) {
+      setWeeklyDigestEnabled(prevDigest)
+      setInAppRemindersEnabled(prevBell)
+      toast.error(err.message || 'Could not update preference.')
+    } finally {
+      setSavingPrefs(false)
+    }
+  }
+
+  const handleSendTestDigest = async () => {
+    if (sendingPreview) return
+    setSendingPreview(true)
+    setPreviewResult(null)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Session expired')
+      const res = await fetch(`${BASE_URL}/api/retention/digest/send-test`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          override_field: previewField.trim() || null
+        })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || 'Could not send test digest email.')
+      setPreviewResult(data)
+      toast.success(`Test Weekly Digest sent to ${data.recipient}!`)
+    } catch (err) {
+      toast.error(err.message || 'Failed to send test digest.')
+    } finally {
+      setSendingPreview(false)
+    }
+  }
+
+  const handleRestartAllTutorials = () => {
+    resetAllPageGuides(user?.id)
+    setGuideStateVersion((v) => v + 1)
+    setTutorialsRestarted(true)
+    toast.success("Tutorials enabled! You'll see the step-by-step guide again as you visit each page.")
+  }
+
+  const handleLaunchPortalTutorial = (portalItem) => {
+    resetPageGuide(user?.id, portalItem.key)
+    setGuideStateVersion((v) => v + 1)
+    navigate(portalItem.route)
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#FDFDFC] flex flex-col items-center justify-center gap-4">
@@ -353,8 +662,10 @@ const Settings = ({ user }) => {
   const tabs = [
     { id: 'profile', label: 'Academic Identity', icon: <User size={16} />, desc: 'Personal info & institution' },
     { id: 'intelligence', label: 'Research Feeds', icon: <Compass size={16} />, desc: 'Niche interests & citations' },
+    { id: 'notifications', label: 'Emails & Reminders', icon: <Bell size={16} />, desc: 'Weekly digest & bell nudges' },
     { id: 'security', label: 'Security & Devices', icon: <ShieldCheck size={16} />, desc: 'Password & active sessions' },
-    { id: 'data', label: 'Data & Privacy', icon: <Database size={16} />, desc: 'Export library & cache' }
+    { id: 'data', label: 'Data & Privacy', icon: <Database size={16} />, desc: 'Export library & cache' },
+    { id: 'tutorials', label: 'Tutorials', icon: <HelpCircle size={16} />, desc: 'Interactive page guides' }
   ]
 
   return (
@@ -387,7 +698,10 @@ const Settings = ({ user }) => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    setActiveTab(tab.id)
+                    setSearchParams({ tab: tab.id }, { replace: true })
+                  }}
                   className={`flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
                     isActive 
                       ? 'bg-slate-900 text-white shadow-xs' 
@@ -464,56 +778,54 @@ const Settings = ({ user }) => {
                   {/* Academic Status & Field */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <GraduationCap size={13} className="text-indigo-500" />
-                          Academic Status / Role
-                        </label>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">
-                          <Lock size={10} className="text-slate-500" />
-                          Permanent Status
-                        </span>
-                      </div>
-                      <div className="w-full px-4 py-3 bg-slate-100/90 border border-slate-200/90 rounded-xl flex items-center justify-between shadow-xs">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse shrink-0"></span>
-                          <span className="text-sm font-bold text-slate-900 tracking-tight">
-                            {academicStatus || 'Not Specified'}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                          Configured at Onboarding
-                        </span>
-                      </div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <GraduationCap size={13} className="text-indigo-500" />
+                        Academic Status / Role
+                      </label>
+                      <select
+                        value={academicStatus}
+                        onChange={(e) => setAcademicStatus(e.target.value)}
+                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 outline-none focus:border-blue-500 focus:bg-white transition-all cursor-pointer"
+                      >
+                        <option value="">Select status...</option>
+                        {ACADEMIC_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {academicStatus && !ACADEMIC_STATUS_OPTIONS.includes(academicStatus) && (
+                          <option value={academicStatus}>{academicStatus}</option>
+                        )}
+                      </select>
                       <p className="text-[11px] font-medium text-slate-500 leading-normal">
-                        Fixed academic level for grant eligibility, lab role matching, and supervisor outreach.
+                        Used to tailor Research Agent explanations, grant matches, and lab roles.
                       </p>
                     </div>
 
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <Compass size={13} className="text-blue-500" />
-                          Primary Academic Field
-                        </label>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">
-                          <Lock size={10} className="text-slate-500" />
-                          Permanent Core Field
-                        </span>
-                      </div>
-                      <div className="w-full px-4 py-3 bg-slate-100/90 border border-slate-200/90 rounded-xl flex items-center justify-between shadow-xs">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0"></span>
-                          <span className="text-sm font-bold text-slate-900 tracking-tight">
-                            {academicField || 'Not Specified'}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                          Configured at Onboarding
-                        </span>
-                      </div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <Compass size={13} className="text-blue-500" />
+                        Primary Academic Field
+                      </label>
+                      <select
+                        value={academicField}
+                        onChange={(e) => setAcademicField(e.target.value)}
+                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 outline-none focus:border-blue-500 focus:bg-white transition-all cursor-pointer"
+                      >
+                        <option value="">Select primary discipline...</option>
+                        {ACADEMIC_FIELDS.map((fld) => (
+                          <option key={fld} value={fld}>{fld}</option>
+                        ))}
+                      </select>
+                      {academicField === CUSTOM_FIELD_OPTION && (
+                        <input
+                          type="text"
+                          value={customAcademicField}
+                          onChange={(e) => setCustomAcademicField(e.target.value)}
+                          placeholder="Enter your specific discipline (e.g. Urban Planning, Islamic Finance)"
+                          className="w-full mt-2 px-4 py-2.5 bg-white border border-blue-300 rounded-xl text-sm font-bold text-slate-900 outline-none focus:border-blue-500 transition-all placeholder:text-slate-400"
+                        />
+                      )}
                       <p className="text-[11px] font-medium text-slate-500 leading-normal">
-                        Bound to your AI research models, live discovery feeds, and journal metrics.
+                        Automatically syncs with your Research News feed, Weekly Digest, and AI prompts.
                       </p>
                     </div>
                   </div>
@@ -584,6 +896,79 @@ const Settings = ({ user }) => {
                     </button>
                   </div>
                 </form>
+
+                {/* Opt-In Public Researcher Portfolio (/researcher/<username>) */}
+                <div className="mt-8 pt-8 border-t border-slate-200 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <Globe size={16} className="text-[#315CFF]" />
+                        <span>Opt-In Public Researcher Profile</span>
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Off by default. When enabled, showcases ONLY reports &amp; collections you explicitly publish to the Public Research Library. Never exposes emails, private sessions, or labs.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-800 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={publicProfileEnabled}
+                        onChange={(e) => setPublicProfileEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-[#315CFF]"
+                      />
+                      <span>{publicProfileEnabled ? 'Publicly Enabled' : 'Private (Off)'}</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                        Public Username Handle
+                      </label>
+                      <input
+                        type="text"
+                        value={publicUsername}
+                        onChange={(e) => setPublicUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
+                        placeholder="e.g. arup-research"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-[#315CFF]"
+                      />
+                      {publicProfileEnabled && publicUsername && (
+                        <a
+                          href={buildShareUrl(`/researcher/${publicUsername}`)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-bold text-[#315CFF] hover:underline inline-flex items-center gap-1"
+                        >
+                          {buildShareUrl(`/researcher/${publicUsername}`)} <ExternalLink size={11} />
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                        Short Public Bio (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={publicBio}
+                        onChange={(e) => setPublicBio(e.target.value)}
+                        placeholder="Focus areas or research summary (max 280 chars)"
+                        maxLength={280}
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-[#315CFF]"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSavePublicProfileSettings}
+                    disabled={savingPublicProfile}
+                    className="px-5 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    {savingPublicProfile ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                    <span>Save Public Profile Settings</span>
+                  </button>
+                </div>
               </motion.div>
             )}
 
@@ -898,12 +1283,333 @@ const Settings = ({ user }) => {
                   </button>
                 </div>
 
+                {/* Cookie & Privacy Preferences */}
+                <div className="p-6 bg-[#FAFAF8] border border-slate-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-black text-slate-900">Cookie &amp; Privacy Preferences</h3>
+                    <p className="text-xs font-medium text-slate-500">
+                      Control optional workspace preferences and analytics cookies at any time. Essential authentication and security cookies stay active.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        cookieConsentState.analytics
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}>
+                        Analytics: {cookieConsentState.analytics ? 'Enabled' : 'Disabled'}
+                      </span>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        cookieConsentState.preferences
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}>
+                        Workspace Preferences: {cookieConsentState.preferences ? 'Enabled' : 'Disabled'}
+                      </span>
+                      {cookieConsentState.gpcApplied && !cookieConsentState.hasExplicitChoice && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                          Global Privacy Control Active
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openCookiePreferences}
+                    className="px-5 py-3 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                  >
+                    <ShieldCheck size={15} />
+                    <span>Manage Cookie Preferences</span>
+                  </button>
+                </div>
+
                 {/* Legal / Terms */}
                 <div className="pt-4 text-xs font-medium text-slate-500 flex flex-wrap gap-4">
                   <span>ScholarHub strictly adheres to GDPR & academic data sovereignty.</span>
                   <a href="/terms" className="text-blue-600 font-bold hover:underline">Terms of Service</a>
                   <a href="/privacy" className="text-blue-600 font-bold hover:underline">Privacy Policy</a>
                 </div>
+
+              </motion.div>
+            )}
+
+            {/* ══════════════ TAB 5: TUTORIALS & PAGE GUIDES ══════════════ */}
+            {activeTab === 'tutorials' && (
+              <motion.div
+                key="tab-tutorials"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2 }}
+                className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 md:p-10 shadow-xs space-y-6"
+              >
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#315CFF] flex items-center justify-center font-bold shrink-0">
+                    <HelpCircle size={20} />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-slate-900 tracking-tight">Interactive Tutorials &amp; Page Guides</h2>
+                    <p className="text-xs font-medium text-slate-500">Replay our short step-by-step walkthroughs anytime you want a refresher.</p>
+                  </div>
+                </div>
+
+                {/* Restart All Tutorials Card */}
+                <div className="p-5 sm:p-6 bg-slate-50 border border-slate-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-black text-slate-900">Restart All Page Walkthroughs</h3>
+                    <p className="text-xs font-medium text-slate-500 max-w-xl">
+                      Skipped the welcome tours earlier? Reset them here so each portal gently walks you through its key features on your next visit.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleRestartAllTutorials}
+                    className="px-5 py-3 bg-[#315CFF] hover:bg-[#2547d0] text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw size={15} />
+                    <span>Restart All Tutorials</span>
+                  </button>
+                </div>
+
+                {tutorialsRestarted && (
+                  <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+                    <Check size={15} className="text-emerald-600 shrink-0" />
+                    <span>Tutorials enabled! You&apos;ll see the step-by-step guide again as you visit each page.</span>
+                  </div>
+                )}
+
+                {founderTutorialConfig?.is_enabled && isValidYoutubeVideoId(founderTutorialConfig.youtube_video_id) && (
+                  <div className="p-5 sm:p-6 bg-[#FAFAF8] border border-slate-200/90 rounded-2xl space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-[#315CFF]">
+                          <Sparkles size={11} /> A Quick Note from the Founder
+                        </span>
+                        <h3 className="text-base font-black text-[#0F172A] tracking-tight">
+                          {founderTutorialConfig.title || 'Founder Walkthrough'}
+                        </h3>
+                        {(founderTutorialConfig.founder_name || founderTutorialConfig.founder_role) && (
+                          <p className="text-xs font-semibold text-slate-500">
+                            {founderTutorialConfig.founder_name}
+                            {founderTutorialConfig.founder_name && founderTutorialConfig.founder_role ? ' · ' : ''}
+                            {founderTutorialConfig.founder_role}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openFounderWelcomeModal()}
+                        className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <PlayCircle size={14} />
+                        <span>Open Larger View</span>
+                      </button>
+                    </div>
+
+                    {founderTutorialConfig.welcome_message && (
+                      <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed font-medium">
+                        {founderTutorialConfig.welcome_message}
+                      </p>
+                    )}
+
+                    <div className="w-full max-w-2xl aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-950 shadow-xs">
+                      <iframe
+                        src={`https://www.youtube-nocookie.com/embed/${founderTutorialConfig.youtube_video_id}?rel=0&modestbranding=1`}
+                        title={founderTutorialConfig.title || 'Founder Walkthrough Video'}
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        className="w-full h-full border-0"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick 1-Click Launchers for Each Core Portal */}
+                <div className="space-y-3" data-guide-version={guideStateVersion}>
+                  <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider">
+                    Launch a Specific Portal Guide
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {PORTAL_GUIDE_LIST.map((item) => {
+                      const alreadySeen = hasSeenPageGuide(user?.id, item.key)
+                      return (
+                        <div
+                          key={item.key}
+                          className="p-4 rounded-2xl border border-slate-200/90 bg-white flex flex-col justify-between gap-3 hover:border-blue-300 transition-colors"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-slate-900">{item.title}</span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                  alreadySeen
+                                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                    : 'bg-blue-50 text-[#315CFF] border-blue-200'
+                                }`}
+                              >
+                                {alreadySeen ? `Completed · ${item.stepCount} steps` : `Ready to show · ${item.stepCount} steps`}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 leading-relaxed font-medium">
+                              {item.summary}
+                            </p>
+                          </div>
+
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchPortalTutorial(item)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              <span>Launch Guide</span>
+                              <ArrowRight size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-xs font-medium text-slate-500 pt-1">
+                  Tip: You can also click the <strong className="text-slate-700">Guide (?)</strong> button in the top bar of any workspace to replay that page&apos;s walkthrough right on the spot.
+                </p>
+              </motion.div>
+            )}
+
+            {/* ══════════════ TAB 6: EMAILS & IN-APP REMINDERS ══════════════ */}
+            {activeTab === 'notifications' && (
+              <motion.div
+                key="tab-notifications"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2 }}
+                className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 md:p-10 shadow-xs space-y-6"
+              >
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#315CFF] flex items-center justify-center font-bold shrink-0">
+                    <Bell size={20} />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-slate-900 tracking-tight">Email &amp; Reminder Preferences</h2>
+                    <p className="text-xs font-medium text-slate-500">Control your weekly research brief and gentle in-app reminders. Login &amp; security emails are never turned off.</p>
+                  </div>
+                </div>
+
+                {/* Toggle 1: Weekly Discipline Digest & Reminder Email */}
+                <div className="p-5 sm:p-6 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Mail size={15} className="text-[#315CFF] shrink-0" />
+                      <h3 className="text-sm font-black text-slate-900">Weekly Discipline Digest &amp; Reminder Email</h3>
+                    </div>
+                    <p className="text-xs font-medium text-slate-500 max-w-xl">
+                      One calm email per week (every 7 days from your signup date) with 2–3 fresh papers in your field and a quick workspace reminder. Automatically pauses after 4 weeks of inactivity.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={weeklyDigestEnabled}
+                    disabled={savingPrefs}
+                    onClick={() => handleToggleRetentionPref('weekly_digest_enabled', !weeklyDigestEnabled)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                      weeklyDigestEnabled ? 'bg-[#315CFF]' : 'bg-slate-300'
+                    } disabled:opacity-50`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                        weeklyDigestEnabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Toggle 2: In-App Reminder Bell & Nudges */}
+                <div className="p-5 sm:p-6 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Bell size={15} className="text-emerald-600 shrink-0" />
+                      <h3 className="text-sm font-black text-slate-900">In-App Reminder Bell &amp; Nudges</h3>
+                    </div>
+                    <p className="text-xs font-medium text-slate-500 max-w-xl">
+                      Show helpful reminders in the top-bar bell (unfinished Research Agent sessions, saved papers ready for synthesis, and credit refresh notices).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inAppRemindersEnabled}
+                    disabled={savingPrefs}
+                    onClick={() => handleToggleRetentionPref('in_app_reminders_enabled', !inAppRemindersEnabled)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                      inAppRemindersEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+                    } disabled:opacity-50`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                        inAppRemindersEnabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Founder Preview Card (Admin/Founder Only) */}
+                {isFounderAdmin && (
+                  <div className="p-5 sm:p-6 bg-blue-50/60 border border-blue-200 rounded-2xl space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles size={16} className="text-[#315CFF]" />
+                        <h3 className="text-sm font-black text-slate-900">Founder Digest Preview &amp; Safety Status</h3>
+                      </div>
+                      <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border ${
+                        autoSendEnabled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}>
+                        {autoSendEnabled ? `Auto-Send Active · Cap ${dailyCap}/day` : `Auto-Send Paused (Preview Mode) · Cap ${dailyCap}/day`}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600 font-medium leading-relaxed">
+                      Send a live test Weekly Digest email strictly to your own inbox (<strong>{user.email}</strong>) to inspect layout on Gmail &amp; mobile and verify the 0-credit Research Agent links before turning on automated sending.
+                    </p>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={previewField}
+                        onChange={(e) => setPreviewField(e.target.value)}
+                        placeholder={`Discipline to preview (leave blank for: ${academicField || 'your profile field'})`}
+                        className="flex-1 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#315CFF]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSendTestDigest}
+                        disabled={sendingPreview}
+                        className="px-4 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-xs"
+                      >
+                        {sendingPreview ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                        <span>{sendingPreview ? 'Sending Preview...' : 'Send Test Digest to My Inbox'}</span>
+                      </button>
+                    </div>
+
+                    {previewResult && (
+                      <div className="p-3.5 bg-white border border-blue-200 rounded-xl space-y-1.5 text-xs">
+                        <p className="font-bold text-emerald-700">
+                          Sent to {previewResult.recipient} ({previewResult.papers_count} papers matched to {previewResult.field_used})
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          <strong>Subject:</strong> {previewResult.subject}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               </motion.div>
             )}

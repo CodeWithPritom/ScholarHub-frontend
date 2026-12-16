@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
-  Activity, CheckCircle2, AlertCircle, Clock, Building2, MapPin,
+  Activity, Building2, MapPin,
   ExternalLink, Sparkles, Copy, Check, ChevronDown, ChevronUp,
-  Stethoscope, Pill, ShieldAlert, HeartPulse, Beaker
+  Pill, HeartPulse, BookOpen, Share2
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -39,7 +40,9 @@ const getStatusBadgeColor = (status) => {
 };
 
 const TrialCard = ({ trial, onOpenAiInsights }) => {
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   const nctId = trial.nct_id || trial.id;
@@ -51,6 +54,7 @@ const TrialCard = ({ trial, onOpenAiInsights }) => {
   const sponsor = trial.lead_sponsor || 'Unknown Sponsor';
   const summary = trial.brief_summary || '';
   const locations = trial.locations || [];
+  const trialUrl = trial.url || `https://clinicaltrials.gov/study/${nctId}`;
 
   const handleCopyNct = (e) => {
     e.stopPropagation();
@@ -58,6 +62,29 @@ const TrialCard = ({ trial, onOpenAiInsights }) => {
     setCopied(true);
     toast.success(`Copied ${nctId} to clipboard`);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleShareTrial = async (e) => {
+    e.stopPropagation();
+    const shareText = `${title} (${nctId} · ${phase}) — ${trialUrl}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${nctId}: ${title}`, url: trialUrl });
+        return;
+      }
+    } catch {
+      // Fallback to clipboard copy
+    }
+    navigator.clipboard.writeText(shareText);
+    setSharedCopied(true);
+    toast.success(`Copied ${nctId} link & details`);
+    setTimeout(() => setSharedCopied(false), 2000);
+  };
+
+  const handleFindRelatedPapers = (e) => {
+    e.stopPropagation();
+    const q = conditions[0] || title;
+    navigate(`/research?q=${encodeURIComponent(q)}`);
   };
 
   return (
@@ -190,15 +217,34 @@ const TrialCard = ({ trial, onOpenAiInsights }) => {
           )}
         </div>
 
-        <a
-          href={trial.url || `https://clinicaltrials.gov/study/${nctId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 rounded-lg text-xs font-bold border border-slate-200 transition-colors ml-auto"
-        >
-          <span>View on ClinicalTrials.gov</span>
-          <ExternalLink size={12} />
-        </a>
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
+          <button
+            onClick={handleShareTrial}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-indigo-600 rounded-lg text-xs font-bold border border-slate-200 transition-colors cursor-pointer"
+            title="Share trial link"
+          >
+            {sharedCopied ? <Check size={12} className="text-emerald-500" /> : <Share2 size={12} />}
+            <span>{sharedCopied ? 'Copied' : 'Share'}</span>
+          </button>
+
+          <button
+            onClick={handleFindRelatedPapers}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold border border-indigo-200 transition-colors cursor-pointer"
+          >
+            <BookOpen size={12} />
+            <span>Related Papers</span>
+          </button>
+
+          <a
+            href={trialUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 rounded-lg text-xs font-bold border border-slate-200 transition-colors"
+          >
+            <span>View on ClinicalTrials.gov</span>
+            <ExternalLink size={12} />
+          </a>
+        </div>
       </div>
     </motion.div>
   );

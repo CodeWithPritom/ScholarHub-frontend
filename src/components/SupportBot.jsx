@@ -270,11 +270,27 @@ export default function SupportBot({ user }) {
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
+  const escapeSupportHtml = (raw = '') =>
+    String(raw)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const parseMarkdown = (text) => {
     if (!text) return { __html: '' };
-    let html = text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let html = escapeSupportHtml(text);
     html = html.replace(/\*\*(.*?)\*\*/g, '<strong class="text-indigo-600 font-bold">$1</strong>');
-    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-indigo-600 underline font-medium hover:text-indigo-800 transition-colors">$1</a>');
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, rawUrl) => {
+      const cleanUrl = String(rawUrl || '').trim();
+      const lowerUrl = cleanUrl.toLowerCase();
+      if (lowerUrl.startsWith('https://') || lowerUrl.startsWith('http://') || cleanUrl.startsWith('/')) {
+        const safeHref = escapeSupportHtml(cleanUrl);
+        return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 underline font-medium hover:text-indigo-800 transition-colors">${label}</a>`;
+      }
+      return label;
+    });
     html = html.replace(/^(?:\*|\-)\s+(.*)$/gm, '<li class="ml-4 list-disc marker:text-indigo-400">$1</li>');
     html = html.replace(/\n/g, '<br/>');
     return { __html: html };

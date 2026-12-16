@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import DOMPurify from 'dompurify';
 import { 
-  CheckCircle2, Circle, Clock, Sparkles, Download, 
-  BookOpen, Bot
+  CheckCircle2, Circle, Sparkles, Download, 
+  BookOpen, Bot, ArrowRight
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BASE_URL } from '../../utils/api';
 import { supabase } from '../../supabaseClient';
 
-const LessonCard = ({ lesson, user, profile, onToggleProgress, onOpenMentor }) => {
+const LessonCard = ({ lesson, user, onToggleProgress, onOpenMentor }) => {
   const [topicInput, setTopicInput] = useState('');
   const [generatingThesis, setGeneratingThesis] = useState(false);
   const [generatedOutline, setGeneratedOutline] = useState('');
@@ -58,8 +60,10 @@ const LessonCard = ({ lesson, user, profile, onToggleProgress, onOpenMentor }) =
       if (res.ok) {
         const data = await res.json();
         setGeneratedOutline(data.outline_md || '');
+      } else if (res.status === 401) {
+        toast.info('Please sign in to use the Thesis Outline Generator.');
       } else {
-        alert('Thesis Generator is available for Starter and Pro members.');
+        toast.info('Thesis Generator is available for Starter and Pro members.');
       }
     } catch (err) {
       console.error('[LessonCard] Thesis generation error:', err);
@@ -141,16 +145,48 @@ const LessonCard = ({ lesson, user, profile, onToggleProgress, onOpenMentor }) =
       <div className="prose prose-slate max-w-none text-slate-800 text-sm leading-relaxed space-y-4 font-normal">
         {content_md ? (
           <div dangerouslySetInnerHTML={{ 
-            __html: content_md
-              .replace(/^# (.*$)/gim, '<h1 class="text-xl font-bold font-sds-content text-slate-900 mt-6 mb-3 tracking-tight">$1</h1>')
-              .replace(/^## (.*$)/gim, '<h2 class="text-xl font-bold font-sds-content text-slate-900 mt-5 mb-2 tracking-tight">$1</h2>')
-              .replace(/^### (.*$)/gim, '<h3 class="text-base font-semibold text-slate-800 mt-4 mb-2">$1</h3>')
-              .replace(/\*\*(.*?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
-              .replace(/- (.*$)/gim, '<li class="ml-4 list-disc text-slate-700 my-1 font-normal">$1</li>')
-              .replace(/\n\n/g, '<br/>')
+            __html: DOMPurify.sanitize(
+              content_md
+                .replace(/^# (.*$)/gim, '<h1 class="text-xl font-bold font-sds-content text-slate-900 mt-6 mb-3 tracking-tight">$1</h1>')
+                .replace(/^## (.*$)/gim, '<h2 class="text-xl font-bold font-sds-content text-slate-900 mt-5 mb-2 tracking-tight">$1</h2>')
+                .replace(/^### (.*$)/gim, '<h3 class="text-base font-semibold text-slate-800 mt-4 mb-2">$1</h3>')
+                .replace(/\*\*(.*?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
+                .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 bg-slate-100 rounded text-xs font-mono text-indigo-700">$1</code>')
+                .replace(/- (.*$)/gim, '<li class="ml-4 list-disc text-slate-700 my-1 font-normal">$1</li>')
+                .replace(/\n\n/g, '<br/>')
+            )
           }} />
         ) : (
           <p className="text-slate-400 italic">No content available for this lesson.</p>
+        )}
+      </div>
+
+      {/* Actionable Workspace Launchpad CTAs */}
+      <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Apply This Guide:</span>
+        <Link to="/auditor" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors">
+          <span>Try in Research Agent</span>
+          <ArrowRight size={12} />
+        </Link>
+        <Link to="/research" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-colors">
+          <span>Search Papers Now</span>
+          <ArrowRight size={12} />
+        </Link>
+        <Link to="/writing-studio" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors">
+          <span>Check Draft in Writing Studio</span>
+          <ArrowRight size={12} />
+        </Link>
+        {module_id === 'professor-outreach' && (
+          <Link to="/research-dna" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-bold transition-colors">
+            <span>Find Active Supervisors</span>
+            <ArrowRight size={12} />
+          </Link>
+        )}
+        {module_id === 'funding-publishing' && (
+          <Link to="/opportunities" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition-colors">
+            <span>Browse Live Grants</span>
+            <ArrowRight size={12} />
+          </Link>
         )}
       </div>
 

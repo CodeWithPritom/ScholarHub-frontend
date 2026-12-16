@@ -1,29 +1,52 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- Google Tag Manager & Consent Mode v2 Setup -->
+    <!-- Google Tag Manager & Strict Default-Denied Consent Mode v2 Setup -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
+      window.gtag = gtag;
 
-      // 1. Synchronously read existing consent preference from document.cookie
-      var storedConsent = null;
-      try {
-        var match = document.cookie.match(/(?:^|; )scholarhub_cookie_consent=([^;]*)/);
-        storedConsent = match ? decodeURIComponent(match[1]) : null;
-      } catch(e) {}
-
-      // Handle both modern ('granted') and legacy ('true') consent values
-      var isAnalyticsGranted = (storedConsent === 'granted' || storedConsent === 'true');
-
-      // 2. Set default consent state before GTM loads (Basic Consent Mode)
+      // 1. Strictly deny non-essential storage before GTM loads
       gtag('consent', 'default', {
-        'analytics_storage': isAnalyticsGranted ? 'granted' : 'denied',
         'ad_storage': 'denied',
         'ad_user_data': 'denied',
         'ad_personalization': 'denied',
+        'analytics_storage': 'denied',
+        'functionality_storage': 'denied',
+        'personalization_storage': 'denied',
+        'security_storage': 'granted',
         'wait_for_update': 500
       });
+
+      // 2. Synchronously restore any explicit saved v1.0 consent record
+      (function () {
+        var saved = null;
+        try {
+          var raw = window.localStorage.getItem('scholarhub_cookie_consent_v1');
+          if (raw) saved = JSON.parse(raw);
+        } catch (e) {}
+
+        if (!saved || saved.version !== '1.0') {
+          try {
+            var match = document.cookie.match(/(?:^|; )sh_cookie_consent=([^;]*)/);
+            if (match) saved = JSON.parse(decodeURIComponent(match[1]));
+          } catch (e) {}
+        }
+
+        if (saved && saved.version === '1.0' && typeof saved.analytics === 'boolean') {
+          var prefGranted = saved.preferences === true;
+          gtag('consent', 'update', {
+            'analytics_storage': saved.analytics ? 'granted' : 'denied',
+            'functionality_storage': prefGranted ? 'granted' : 'denied',
+            'personalization_storage': prefGranted ? 'granted' : 'denied',
+            'ad_storage': 'denied',
+            'ad_user_data': 'denied',
+            'ad_personalization': 'denied',
+            'security_storage': 'granted'
+          });
+        }
+      })();
     </script>
 
     <!-- Google Tag Manager -->
@@ -48,25 +71,25 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="canonical" href="https://scholarhub-ai.com/" />
     
-    <title>ScholarHub AI | The Global Academic Research Hub & AI Discovery Engine</title>
-    <meta name="description" content="ScholarHub AI (also known as Scholar Hub or HubScholar) is the ultimate AI-powered portal for researchers. Access NCBI, arXiv, and OpenAlex in one unified hub." />
-    <meta name="keywords" content="ScholarHub, Catalyst Smart Classroom, Arup Bhowmik Pritom, AI Research, Academic Research, Literature Review, PubMed, arXiv, Semantic Scholar, Llama 3.1, Groq, Research Assistant" />
-    <meta name="author" content="Arup Bhowmik Pritom" />
+    <title>ScholarHub AI | AI Literature Review Assistant & Academic Paper Search</title>
+    <meta name="description" content="Search 250M+ peer-reviewed papers free across OpenAlex, Crossref, arXiv, and PubMed. Generate citation-verified literature reviews, evidence tables, and polish academic drafts with ScholarHub AI." />
+    <meta name="keywords" content="AI literature review assistant, free academic paper search, systematic review evidence table generator, citation-locked academic polisher, AI writing pattern checker, collaborative research lab, ScholarHub AI" />
+    <meta name="author" content="ScholarHub AI" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow" />
 
     <!-- Open Graph / Facebook / LinkedIn -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://scholarhub-ai.com/" />
-    <meta property="og:title" content="ScholarHub AI | Global Research Discovery Hub" />
-    <meta property="og:description" content="The Enterprise-Grade, AI-Powered Discovery Hub for Global Researchers. Synthesize research with Llama 3.1 & Groq." />
+    <meta property="og:title" content="ScholarHub AI | AI Literature Review & Academic Research Workspace" />
+    <meta property="og:description" content="Find peer-reviewed papers across all disciplines, build evidence comparison tables, check originality, and collaborate with your research lab." />
     <meta property="og:image" content="https://scholarhub-ai.com/logo.png" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://scholarhub-ai.com/" />
-    <meta name="twitter:title" content="ScholarHub AI | Global Research Discovery Hub" />
-    <meta name="twitter:description" content="The Enterprise-Grade, AI-Powered Discovery Hub for Global Researchers. Synthesize research with Llama 3.1 & Groq." />
+    <meta name="twitter:title" content="ScholarHub AI | AI Literature Review & Academic Research Workspace" />
+    <meta name="twitter:description" content="Search 250M+ papers free, verify claims against real PDF passages, and export Word/BibTeX manuscripts." />
     <meta name="twitter:image" content="https://scholarhub-ai.com/logo.png" />
 
     <!-- Schema.org JSON-LD -->
@@ -79,53 +102,20 @@
         "applicationCategory": "EducationalApplication",
         "operatingSystem": "Web",
         "url": "https://scholarhub-ai.com",
-        "description": "ScholarHub AI is the ultimate intelligent research platform unifying specialized academic databases into one AI-powered discovery hub.",
-        "creator": {
-          "@type": "Person",
-          "name": "Arup Bhowmik Pritom"
-        },
+        "description": "AI literature review assistant, free multi-database paper search, systematic review evidence table generator, and citation-locked academic writing studio.",
         "offers": {
           "@type": "Offer",
           "price": "0",
-          "priceCurrency": "BDT"
+          "priceCurrency": "USD"
         }
-      },
-      {
-        "@context": "https://schema.org",
-        "@type": "Person",
-        "name": "Arup Bhowmik Pritom",
-        "url": "https://scholarhub-ai.com",
-        "sameAs": [
-          "https://github.com/CodeWithPritom"
-        ],
-        "jobTitle": "Lead Developer & Founder",
-        "worksFor": {
-          "@type": "Organization",
-          "name": "ScholarHub AI"
-        },
-        "knowsAbout": ["Catalyst Smart Classroom", "AI Research", "Web Development"]
       },
       {
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": "ScholarHub AI",
         "url": "https://scholarhub-ai.com",
-        "founder": {
-          "@type": "Person",
-          "name": "Arup Bhowmik Pritom"
-        },
-        "description": "An enterprise-grade SaaS platform built by the creator of Catalyst Smart Classroom to unify global academic databases."
-      },
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "ScholarHub AI",
-        "url": "https://scholarhub-ai.com",
-        "potentialAction": {
-          "@type": "SearchAction",
-          "target": "https://scholarhub-ai.com/research?q={search_term_string}",
-          "query-input": "required name=search_term_string"
-        }
+        "logo": "https://scholarhub-ai.com/logo.png",
+        "description": "All-discipline academic research platform uniting paper discovery, evidence-first literature synthesis, writing integrity checks, and collaborative research labs."
       }
     ]
     </script>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronRight, CheckCircle2, Circle } from 'lucide-react';
 
 const ModuleSidebar = ({ 
@@ -12,7 +12,7 @@ const ModuleSidebar = ({
   user
 }) => {
   const [expandedModules, setExpandedModules] = useState({
-    [currentModuleId || 'research-fundamentals']: true
+    [currentModuleId || 'literature-review']: true
   });
 
   const toggleExpand = (modId) => {

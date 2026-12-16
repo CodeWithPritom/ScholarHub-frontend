@@ -1,25 +1,37 @@
-import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { 
-  Check, X, Shield, Sparkles, ArrowRight, Zap, 
-  AlertCircle, GraduationCap, Building2, HelpCircle, ChevronDown, 
-  ChevronUp, Cpu, Flame, Search, FileText, Share2, Award, Sliders,
-  Ticket, ShieldCheck, Lock, ArrowUpRight, CreditCard, Phone
+  Check, X, ArrowRight, Zap, 
+  AlertCircle, GraduationCap, Building2, ChevronDown, 
+  ChevronUp, Flame, Ticket, ArrowUpRight, Gift, Clock, Sparkles, Sliders
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { motion, AnimatePresence } from 'framer-motion'
 import Footer from '../Footer'
+import Navbar from '../components/Navbar'
 import SEOHead from '../components/SEOHead'
 import { BASE_URL } from '../utils/api'
+import { trackEvent } from '../utils/analytics'
 import CheckoutModal from '../components/CheckoutModal'
+import {
+  fetchActivePromo,
+  isPromoEligibleForTier,
+  isPromoApplicableToPlan,
+  formatPromoCountdown,
+} from '../utils/promoOffers'
 
 const Pricing = ({ user, profile }) => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const urlCoupon = (searchParams.get('coupon') || '').trim().toUpperCase()
   const [dynamicTiers, setDynamicTiers] = useState([])
-  const [loadingTiers, setLoadingTiers] = useState(true)
-  
-  const userTier = profile?.tier || 'free'
+  const [appliedOffer, setAppliedOffer] = useState(null)
+  const [offerDismissed, setOfferDismissed] = useState(false)
+  const [offerNowMs, setOfferNowMs] = useState(() => Date.now())
+
+  const userTier = (profile?.user_tier || profile?.tier || 'free').toLowerCase()
+  const isAdmin = profile?.role === 'admin' || user?.email === 'arupbhowmikpritom@gmail.com'
   const [duration, setDuration] = useState('1_month') // '1_month', '3_months', '6_months', '1_year'
   
   // Modals
@@ -44,14 +56,8 @@ const Pricing = ({ user, profile }) => {
   // Comparison Table Expansion
   const [showFullComparison, setShowFullComparison] = useState(true)
 
-  useEffect(() => {
-    window.scrollTo(0, 0)
-    fetchDynamicTiers()
-  }, [])
-
   const fetchDynamicTiers = async () => {
     try {
-      setLoadingTiers(true)
       const res = await fetch(`${BASE_URL}/api/tiers/public-config`)
       if (res.ok) {
         const data = await res.json()
@@ -61,10 +67,74 @@ const Pricing = ({ user, profile }) => {
       }
     } catch (e) {
       console.warn('[PRICING] Failed to load dynamic tiers, using defaults:', e)
-    } finally {
-      setLoadingTiers(false)
     }
   }
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    Promise.resolve().then(() => {
+      fetchDynamicTiers()
+    })
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const resolvePromoOffer = async () => {
+      if (offerDismissed) return
+      const publicPromo = await fetchActivePromo()
+      if (!active) return
+
+      if (urlCoupon && publicPromo?.active && publicPromo.code === urlCoupon) {
+        setAppliedOffer(publicPromo)
+        return
+      }
+
+      if (urlCoupon && user?.id) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession()
+          if (session?.access_token) {
+            const res = await fetch(`${BASE_URL}/api/coupons/redeem`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${session.access_token}`,
+              },
+              body: JSON.stringify({ code: urlCoupon }),
+            })
+            if (res.ok && active) {
+              const data = await res.json()
+              setAppliedOffer({
+                active: true,
+                code: urlCoupon,
+                discount_percent: Number(data.discount_percent || 0),
+                headline: data.message || `Offer ${urlCoupon} applied`,
+                applicable_tier: data.applicable_tier || 'both',
+                applicable_packages: data.applicable_packages || ['both'],
+                expires_at: null,
+              })
+              return
+            }
+          }
+        } catch {
+          // non-blocking
+        }
+      }
+
+      if (!urlCoupon && isPromoEligibleForTier(publicPromo, userTier, isAdmin)) {
+        setAppliedOffer(publicPromo)
+      }
+    }
+    resolvePromoOffer()
+    return () => { active = false }
+  }, [urlCoupon, user?.id, userTier, isAdmin, offerDismissed])
+
+  useEffect(() => {
+    if (!appliedOffer?.expires_at || offerDismissed) return undefined
+    const timer = setInterval(() => setOfferNowMs(Date.now()), 30000)
+    return () => clearInterval(timer)
+  }, [appliedOffer?.expires_at, offerDismissed])
+
+  const activeOffer = !offerDismissed && appliedOffer ? appliedOffer : null
 
   const handlePlanSelect = (tierId) => {
     if (tierId === 'free') {
@@ -73,37 +143,80 @@ const Pricing = ({ user, profile }) => {
     }
 
     if (tierId === 'custom') {
+      trackEvent('upgrade_click', 'monetization', 'custom', 1)
       setCustomModalOpen(true)
       return
     }
 
-    navigate(`/cart?plan=${tierId}&duration=${duration}`)
+    trackEvent('upgrade_click', 'monetization', tierId, 1)
+
+    const couponQuery =
+      activeOffer?.code && isPromoApplicableToPlan(activeOffer, tierId, duration)
+        ? `&coupon=${encodeURIComponent(activeOffer.code)}`
+        : ''
+    navigate(`/cart?plan=${tierId}&duration=${duration}${couponQuery}`)
   }
 
-  // Core 3 Individual Academic Plans
+  // Merge dynamic tier configs from Admin Panel (/api/tiers/public-config) cleanly over defaults
+  const tierMap = useMemo(() => {
+    const m = {};
+    (dynamicTiers || []).forEach(t => {
+      if (t?.tier_id) m[String(t.tier_id).toLowerCase()] = t;
+    });
+    return m;
+  }, [dynamicTiers]);
+
+  const formatBdt = (n) => `৳${Number(n || 0).toLocaleString('en-US')}`;
+
+  const getDynamicPlanMeta = (tierId, fallbackPrices, fallbackCredits, fallbackDesc) => {
+    const dyn = tierMap[tierId];
+    const credits = Number(dyn?.monthly_credits || fallbackCredits);
+    const desc = dyn?.description || fallbackDesc;
+    const durJson = dyn?.durations_pricing_json || {};
+    const m1 = Number(dyn?.monthly_price_bdt ?? durJson?.['1_month']?.price_bdt ?? fallbackPrices['1_month']);
+    const curPrice = Number(durJson?.[duration]?.price_bdt ?? (duration === '1_month' ? m1 : fallbackPrices[duration]));
+    const monthsMult = duration === '3_months' ? 3 : duration === '6_months' ? 6 : duration === '1_year' ? 12 : 1;
+    const fullMulti = m1 * monthsMult;
+    const pctSave = monthsMult > 1 && fullMulti > curPrice ? Math.round(((fullMulti - curPrice) / fullMulti) * 100) : 0;
+    return {
+      credits,
+      desc,
+      priceNum: curPrice,
+      priceStr: formatBdt(curPrice),
+      originalPriceStr: monthsMult > 1 && fullMulti > curPrice ? formatBdt(fullMulti) : null,
+      savingsStr: pctSave > 0 ? `Save ${pctSave}%` : null,
+      dailyPdfs: Number(dyn?.daily_pdf_upload_limit || (tierId === 'pro' ? 15 : tierId === 'starter' ? 9 : 3)),
+      maxPdfMb: Math.min(25, Number(dyn?.max_pdf_size_mb || 25)),
+    };
+  };
+
+  const freeMeta = getDynamicPlanMeta('free', { '1_month': 0, '3_months': 0, '6_months': 0, '1_year': 0 }, 500, 'Essential toolkit for students & early literature exploration.');
+  const starterMeta = getDynamicPlanMeta('starter', { '1_month': 199, '3_months': 499, '6_months': 899, '1_year': 1499 }, 1500, 'High-speed synthesis & Writing Studio for active university researchers.');
+  const proMeta = getDynamicPlanMeta('pro', { '1_month': 499, '3_months': 1299, '6_months': 2399, '1_year': 3999 }, 3000, 'The complete AI Research Mentor & Writing Studio suite for PhDs and faculty.');
+
+  // Core 3 Individual Academic Plans (100% aligned with backend enforcement & Admin Tiers config)
   const plans = [
     {
       id: 'free',
       name: 'FREE',
-      price: '৳0',
-      description: 'Essential toolkit for undergraduates and early-stage literature exploration.',
-      monthlyZaps: 500,
+      price: freeMeta.priceStr,
+      description: freeMeta.desc,
+      weeklyZaps: freeMeta.credits,
       features: [
-        { name: '500 Compute Zaps / month', included: true },
-        { name: '10 Reference Exports / mo (Zotero & Mendeley)', included: true },
-        { name: '3 PDF Document Uploads / day (Max 10MB)', included: true },
-        { name: 'Unified Search (PubMed, arXiv, OpenAlex — 250M+)', included: true },
-        { name: 'Standard UVE 2D Charts & Visualizations', included: true },
-        { name: 'AI Ethics & Disclosure Statement Generator', included: true },
-        { name: 'Open Data Hub — Search 1.8M+ Datasets (Zenodo, HF, GEO)', included: true },
+        { name: `${freeMeta.credits.toLocaleString('en-US')} Compute Zaps (refreshed every 7 days)`, included: true },
+        { name: 'Free Topic Coaching & Paper Shortlist (0 Zaps)', included: true },
+        { name: `${freeMeta.dailyPdfs} PDF Document Uploads / day (Max ${freeMeta.maxPdfMb} MB each)`, included: true },
+        { name: 'Unified Search (250M+ Papers — up to 20 results / search)', included: true },
+        { name: 'Writing Studio: 600-word AI & Originality Checks (0 Zaps)', included: true },
+        { name: 'Writing Studio: 2 Free Paragraph Polishes / day (250 words)', included: true },
+        { name: '1 Free Study Group (up to 3 seats, 50 MB vault)', included: true },
+        { name: 'APA, BibTeX, Word & PDF Exports', included: true },
+        { name: 'Open Data Hub: 1 Preview AI Dataset Topic', included: true },
         { name: 'Standard Search Speed (5-min Post-Fetch Cooldown)', included: true },
-        { name: 'AI Dataset Topic Generation (1 Preview Topic)', included: false },
-        { name: 'Python/R Starter Code Generator', included: false },
-        { name: 'Fast Literature Synthesis (1-min Cooldown)', included: false },
-        { name: 'Statistical Test Advisor & Python/R Code', included: false },
-        { name: 'Deep Reasoning 🧠 Chain-of-Thought', included: false },
-        { name: 'The Peer Reviewer & Risk of Bias Matrix', included: false },
-        { name: 'Zero-Queue Dedicated AI Gateway Routing', included: false }
+        { name: 'Advanced Search Filters (Date Range & Sort)', included: false },
+        { name: 'Writing Studio Full-Chapter (10,000w) & Fair-Use Polishing', included: false },
+        { name: 'Python/R Dataset Starter Code Generator', included: false },
+        { name: 'Deep Reasoning Research Agent Mode', included: false }
       ],
       buttonText: user ? (userTier === 'free' ? 'Current Plan' : 'Free Tier') : 'Register & Start Researching',
       isCurrent: userTier === 'free',
@@ -112,28 +225,25 @@ const Pricing = ({ user, profile }) => {
     {
       id: 'starter',
       name: 'STARTER',
-      price: duration === '1_month' ? '৳199' : duration === '3_months' ? '৳499' : duration === '6_months' ? '৳899' : '৳1,499',
-      basePriceNum: duration === '1_month' ? 199 : duration === '3_months' ? 499 : duration === '6_months' ? 899 : 1499,
+      price: starterMeta.priceStr,
+      basePriceNum: starterMeta.priceNum,
       period: duration === '1_month' ? '/mo' : duration === '3_months' ? '/3 mo' : duration === '6_months' ? '/6 mo' : '/yr',
-      originalPrice: duration === '1_month' ? null : duration === '3_months' ? '৳597' : duration === '6_months' ? '৳1,194' : '৳2,388',
-      savings: duration === '1_month' ? null : duration === '3_months' ? 'Save 16%' : duration === '6_months' ? 'Save 25%' : 'Save 37%',
-      description: 'High-speed synthesis & analytical tools for active university & graduate researchers.',
-      monthlyZaps: 1500,
+      originalPrice: starterMeta.originalPriceStr,
+      savings: starterMeta.savingsStr,
+      description: starterMeta.desc,
+      weeklyZaps: starterMeta.credits,
       features: [
-        { name: '1,500 Compute Zaps / month', included: true },
-        { name: '50 Reference Exports / mo (BibTeX, Zotero, Mendeley)', included: true },
-        { name: '9 PDF Document Uploads / day (Max 25MB)', included: true },
+        { name: `${starterMeta.credits.toLocaleString('en-US')} Compute Zaps (refreshed every 7 days)`, included: true },
+        { name: 'Up to 100 Papers / search + Advanced Filters', included: true },
+        { name: `${starterMeta.dailyPdfs} PDF Document Uploads / day (Max ${starterMeta.maxPdfMb} MB each)`, included: true },
         { name: 'Fast Search (1-min Post-Fetch Cooldown)', included: true },
-        { name: 'Full UVE 2D/3D Mindmap & Visual Engine', included: true },
-        { name: 'Statistical Test Advisor & Python/R Code', included: true },
-        { name: 'Research DNA Vector Tracking & Faculty Matching', included: true },
-        { name: 'Open Data Hub — Full AI Topic Generation (3 Topics)', included: true },
-        { name: 'Python/R Starter Code for Any Dataset', included: true },
-        { name: 'Weekly Curated Academic Digest Email', included: true },
-        { name: 'Deep Reasoning 🧠 Chain-of-Thought', included: false },
-        { name: 'The Peer Reviewer & Risk of Bias Matrix', included: false },
-        { name: 'Vision-RAG Multimodal Paper OCR', included: false },
-        { name: 'Zero-Queue Dedicated AI Gateway Routing', included: false }
+        { name: 'Writing Studio: 10,000-word Checks + Fair-Use Polishing (0 extra Zaps)', included: true },
+        { name: 'Personalized Research Interests & Weekly Digest Email', included: true },
+        { name: 'Full 2D/3D Mindmap & Chart Visualizations', included: true },
+        { name: 'Open Data Hub: Full 3 AI Topics + Research Gaps & Models', included: true },
+        { name: 'Python / R Starter Code Generator for Any Dataset', included: true },
+        { name: 'Deep Reasoning Effort & Systematic Bias Matrix', included: false },
+        { name: 'Priority Pro AI Gateway & VIP Support', included: false }
       ],
       buttonText: user ? (userTier === 'starter' ? 'Current Plan' : 'Choose Starter') : 'Choose Starter Plan',
       isCurrent: userTier === 'starter',
@@ -143,50 +253,57 @@ const Pricing = ({ user, profile }) => {
     {
       id: 'pro',
       name: 'PRO',
-      price: duration === '1_month' ? '৳499' : duration === '3_months' ? '৳1,299' : duration === '6_months' ? '৳2,399' : '৳3,999',
-      basePriceNum: duration === '1_month' ? 499 : duration === '3_months' ? 1299 : duration === '6_months' ? 2399 : 3999,
-      originalPrice: duration === '1_month' ? null : duration === '3_months' ? '৳1,497' : duration === '6_months' ? '৳2,994' : '৳5,988',
-      savings: duration === '1_month' ? null : duration === '3_months' ? 'Save 16%' : duration === '6_months' ? 'Save 25%' : 'Save 37%',
+      price: proMeta.priceStr,
+      basePriceNum: proMeta.priceNum,
+      originalPrice: proMeta.originalPriceStr,
+      savings: proMeta.savingsStr,
       period: duration === '1_month' ? '/mo' : duration === '3_months' ? '/3 mo' : duration === '6_months' ? '/6 mo' : '/yr',
-      description: 'The ultimate AI Research IDE for PhD candidates, principal investigators & heavy compute.',
-      monthlyZaps: 3000,
+      description: proMeta.desc,
+      weeklyZaps: proMeta.credits,
       features: [
-        { name: '3,000 Compute Zaps / month', included: true },
-        { name: '100 Reference Exports / mo (Unlimited styles)', included: true },
-        { name: '15 PDF Document Uploads / day (Max 50MB)', included: true },
-        { name: 'Instant Search (Zero cooldown & highest priority)', included: true },
-        { name: 'Deep Reasoning 🧠 Full Chain-of-Thought', included: true },
-        { name: 'The Peer Reviewer & Cochrane Risk of Bias Matrix', included: true },
-        { name: 'Vision-RAG Multimodal Paper & Chart Parser', included: true },
-        { name: 'Research Gap Detector & Novelty Radar', included: true },
-        { name: 'Daily Morning Breakthrough Intelligence Briefing', included: true },
-        { name: 'Open Data Hub — Unlimited AI Topics + Research Gaps + Models', included: true },
-        { name: 'Python/R Starter Code + Cleaning Pipelines', included: true },
-        { name: 'Zero-Queue Dedicated AI Gateway Routing', included: true },
-        { name: 'Direct Faculty ORCID & Outreach Drafter', included: true },
-        { name: 'Priority 24/7 VIP Admin Support', included: true }
+        { name: `${proMeta.credits.toLocaleString('en-US')} Compute Zaps (refreshed every 7 days)`, included: true },
+        { name: 'Instant Search (0s Cooldown, up to 100 papers / search)', included: true },
+        { name: `${proMeta.dailyPdfs} PDF Document Uploads / day (Max ${proMeta.maxPdfMb} MB each)`, included: true },
+        { name: 'Deep Reasoning Effort & Systematic Evidence Matrix', included: true },
+        { name: 'Full Writing Studio (10,000w Checks + Fair-Use Polishing)', included: true },
+        { name: 'Verified Evidence Screening & Retraction Alerts', included: true },
+        { name: 'News AI Summaries (Free) & Academy AI Mentor Access', included: true },
+        { name: 'Open Data Hub: Full 3 AI Topics + Gaps + Starter Code', included: true },
+        { name: 'Includes Family / Study Share (Add up to 3 members)', included: true },
+        { name: 'Pro Access Inherited Automatically via Partner / Paid Labs', included: true },
+        { name: 'Direct Faculty ORCID Discovery & Outreach Drafter', included: true },
+        { name: 'Priority VIP Support', included: true }
       ],
-      buttonText: user ? (userTier === 'pro' ? 'Current Plan' : 'Upgrade to Pro ✨') : 'Choose Pro Plan',
+      buttonText: user ? (userTier === 'pro' ? 'Current Plan' : 'Upgrade to Pro') : 'Choose Pro Plan',
       isCurrent: userTier === 'pro',
       isUpgrade: true,
       premium: true
     }
   ]
 
-  // Recommended Tier based on Estimator
-  const totalRequiredZaps = (estimatedAudits * 25) + (estimatedPdfUploads * 15)
-  const recommendedTier = totalRequiredZaps > 1500 ? 'PRO' : totalRequiredZaps > 500 ? 'STARTER' : 'FREE'
+  // Recommended Tier based on Weekly Estimator (50 Zaps per standard Research Agent synthesis; PDF upload = 0 Zaps)
+  const totalRequiredZaps = estimatedAudits * 50
+  const recommendedTier = totalRequiredZaps > starterMeta.credits ? 'PRO' : totalRequiredZaps > freeMeta.credits ? 'STARTER' : 'FREE'
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans selection:bg-blue-500/20 text-slate-900">
       <SEOHead
-        title="Pricing & Compute Plans | ScholarHub AI"
-        description="Choose the right AI research tier for your academic workflow. Flexible monthly and annual plans for students, PhD scholars, and university labs."
+        title="Pricing & Research Lab Plans | ScholarHub AI"
+        description="Free academic paper search and Research Agent starter tier, plus flexible Starter, Pro, and University Lab plans for literature reviews and citation-locked Writing Studio."
         canonicalPath="/pricing"
       />
 
+      <Navbar
+        user={user}
+        profile={profile}
+        onLogout={async () => {
+          await supabase.auth.signOut()
+          window.location.href = '/'
+        }}
+      />
+
       {/* Main Container */}
-      <main className="w-full 2xl:px-12 mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-36">
+      <main className="w-full 2xl:px-12 mx-auto px-4 sm:px-6 pt-24 sm:pt-28 pb-32">
         
         {/* Visitor Banner */}
         {!user && (
@@ -200,8 +317,8 @@ const Pricing = ({ user, profile }) => {
               <p className="text-sm font-bold text-blue-900">Create a free researcher account to activate, manage and sync subscription plans seamlessly.</p>
             </div>
             <button 
-              onClick={() => navigate('/auth')}
-              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase tracking-widest rounded-xl transition-all shadow-sm cursor-pointer"
+              onClick={() => navigate('/auth?mode=register&redirect=%2Fpricing')}
+              className="px-6 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0"
             >
               Sign Up Free
             </button>
@@ -218,14 +335,44 @@ const Pricing = ({ user, profile }) => {
             <span className="text-blue-600">Research Discovery</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 font-medium max-w-2xl mx-auto leading-relaxed">
-            Predictable academic plans with guaranteed compute quotas, deep reasoning synthesis, and zero-queue AI gateway routing.
+            Predictable academic plans with transparent weekly credits, deep multi-paper synthesis, and consistent fast-track analysis.
           </p>
 
-          {/* Promo Code Notification Banner */}
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-emerald-500/10 border border-amber-300/80 rounded-2xl text-xs font-bold text-slate-800 mt-6 shadow-xs">
-            <Ticket size={16} className="text-amber-600 shrink-0" />
-            <span>Have a promo code? Apply it directly at checkout for instant discounts or 100% free access.</span>
-          </div>
+          {/* Applied Promo Offer Banner OR Quiet Promo Note */}
+          {activeOffer ? (() => {
+            const offerCountdown = formatPromoCountdown(activeOffer.expires_at, offerNowMs)
+            return (
+              <div className="mt-6 max-w-xl mx-auto px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs font-semibold text-emerald-900 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-2.5 text-left">
+                  <Gift size={16} className="text-emerald-700 shrink-0" />
+                  <span>
+                    Offer <span className="font-mono font-bold">{activeOffer.code}</span> ({activeOffer.discount_percent}% off) applied
+                    {activeOffer.headline ? ` — ${activeOffer.headline}` : ''}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 ml-auto">
+                  {offerCountdown && offerCountdown !== 'expired' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-800 text-[11px] tabular-nums">
+                      <Clock size={11} /> Ends in {offerCountdown}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOfferDismissed(true)}
+                    aria-label="Dismiss applied offer"
+                    className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            )
+          })() : (
+            <div className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-medium text-slate-700 mt-6 shadow-2xs">
+              <Ticket size={15} className="text-slate-600 shrink-0" />
+              <span>Have a promo code? Apply it at checkout for instant discounts.</span>
+            </div>
+          )}
 
           {/* 4 Clean Duration Tabs (1M, 3M, 6M, 1Y) */}
           <div className="mt-8 inline-flex p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 flex-wrap justify-center gap-1 shadow-inner">
@@ -259,7 +406,20 @@ const Pricing = ({ user, profile }) => {
 
         {/* Pricing Cards Grid (3 Columns on Desktop) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 items-stretch w-full max-w-6xl mx-auto">
-          {plans.map((plan) => (
+          {plans.map((plan) => {
+            const hasAppliedDiscount =
+              Boolean(activeOffer) &&
+              plan.basePriceNum > 0 &&
+              isPromoApplicableToPlan(activeOffer, plan.id, duration) &&
+              Number(activeOffer.discount_percent || 0) > 0
+            const discPct = hasAppliedDiscount ? Number(activeOffer.discount_percent) : 0
+            const discountedNum = hasAppliedDiscount
+              ? Math.max(0, Math.round(plan.basePriceNum * (1 - discPct / 100)))
+              : null
+            const displayPrice = hasAppliedDiscount ? formatBdt(discountedNum) : plan.price
+            const displayOriginal = hasAppliedDiscount ? plan.price : plan.originalPrice
+
+            return (
             <div 
               key={plan.id}
               className={`relative bg-white rounded-3xl p-6 lg:p-8 border flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 shadow-sm ${
@@ -293,14 +453,18 @@ const Pricing = ({ user, profile }) => {
                   {/* Price Display */}
                   <div className="flex flex-col mb-3">
                     <div className="flex items-baseline gap-1.5 flex-wrap">
-                      {plan.originalPrice && (
-                        <span className="text-2xl font-bold text-slate-400 line-through mr-1">{plan.originalPrice}</span>
+                      {displayOriginal && (
+                        <span className="text-2xl font-bold text-slate-400 line-through mr-1 tabular-nums">{displayOriginal}</span>
                       )}
-                      <span className="text-4xl lg:text-5xl font-black text-slate-900 tracking-tight">{plan.price}</span>
+                      <span className="text-4xl lg:text-5xl font-black text-slate-900 tracking-tight tabular-nums">{displayPrice}</span>
                       {plan.period && <span className="text-slate-500 font-bold text-xs">{plan.period}</span>}
                     </div>
 
-                    {plan.savings && (
+                    {hasAppliedDiscount ? (
+                      <span className="text-[11px] font-bold text-emerald-700 mt-1">
+                        {discPct}% off applied with code {activeOffer.code}
+                      </span>
+                    ) : plan.savings && (
                       <span className="text-[11px] font-bold text-emerald-600 mt-1">
                         {plan.savings} with multi-month billing
                       </span>
@@ -354,7 +518,15 @@ const Pricing = ({ user, profile }) => {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setCheckoutModalPlan(plan)}
+                      onClick={() => {
+                        trackEvent('upgrade_click', 'monetization', plan.id || 'quick_checkout', 1)
+                        setCheckoutModalPlan({
+                          ...plan,
+                          discountedNum: discountedNum ?? plan.basePriceNum ?? 499,
+                          discPct,
+                          appliedCode: hasAppliedDiscount ? activeOffer?.code : '',
+                        })
+                      }}
                       className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 underline underline-offset-2 cursor-pointer flex items-center gap-1"
                     >
                       <Zap size={11} /> Quick Checkout (Paddle / bKash)
@@ -363,7 +535,8 @@ const Pricing = ({ user, profile }) => {
                 )}
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
 
         {/* ─── Institutional / Lab Dedicated License Card (Enterprise Tier) ─── */}
@@ -376,16 +549,16 @@ const Pricing = ({ user, profile }) => {
                 <Building2 size={14} /> University Labs & Institutional Licenses
               </div>
               <h3 className="text-2xl sm:text-3xl font-black tracking-tight mb-2 text-white">
-                Custom Multi-Seat Department & Lab Infrastructure
+                University Labs &amp; Partner Faculty Licenses
               </h3>
               <p className="text-slate-300 text-xs sm:text-sm font-medium leading-relaxed mb-4">
-                Tailored organizational compute quotas, centralized member administration, dedicated RPM limits, and institutional department invoicing.
+                Every active member inside an upgraded Research Lab inherits isolated Pro quotas (3,000 weekly Zaps + full Writing Studio), shared collections, and a persistent 1 GB PDF vault.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-200">
-                <div className="flex items-center gap-2">✓ Dedicated Organizational AI Budget</div>
-                <div className="flex items-center gap-2">✓ Multi-Seat Lab Member Management</div>
-                <div className="flex items-center gap-2">✓ Institutional VAT & Bank Invoicing</div>
-                <div className="flex items-center gap-2">✓ 99.9% SLA Dedicated AI Gateway Instance</div>
+                <div className="flex items-center gap-2">✓ Per-Member Isolated Pro Zaps (3,000/wk)</div>
+                <div className="flex items-center gap-2">✓ Multi-Seat Lab Management &amp; Invite Links</div>
+                <div className="flex items-center gap-2">✓ 1 GB Private Shared Lab PDF Vault (Up to 25 MB/file)</div>
+                <div className="flex items-center gap-2">✓ Shared Evidence Tables &amp; Advisor Notes</div>
               </div>
             </div>
 
@@ -406,10 +579,10 @@ const Pricing = ({ user, profile }) => {
                 <Sliders size={12} /> Workload Calculator
               </div>
               <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                Estimate Your Monthly Compute Needs
+                Estimate Your Weekly Compute Needs
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 font-medium mt-1">
-                Slide your typical monthly workload to find the optimal tier without overpaying.
+                Credits refresh every 7 days. Topic coaching, paper search, and Writing Studio checks use 0 Zaps.
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl text-center shrink-0">
@@ -425,23 +598,23 @@ const Pricing = ({ user, profile }) => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-6">
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label className="text-xs font-bold text-slate-700">AI Paper Audits / Month</label>
-                <span className="text-xs font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">{estimatedAudits} Audits</span>
+                <label className="text-xs font-bold text-slate-700">Paid Research Syntheses / Week</label>
+                <span className="text-xs font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">{estimatedAudits} Runs</span>
               </div>
               <input 
                 type="range" 
-                min="5" 
-                max="120" 
+                min="2" 
+                max="60" 
                 value={estimatedAudits} 
                 onChange={(e) => setEstimatedAudits(parseInt(e.target.value))}
                 className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
               />
-              <span className="text-[10px] text-slate-400 font-medium">Estimated Zap Cost: ~{estimatedAudits * 25} Zaps</span>
+              <span className="text-[10px] text-slate-500 font-medium">Estimated Zap Cost: ~{estimatedAudits * 50} Zaps / week (50 Zaps per Standard run)</span>
             </div>
 
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label className="text-xs font-bold text-slate-700">PDF Uploads & OCR / Month</label>
+                <label className="text-xs font-bold text-slate-700">PDF Uploads / Week (Up to 25 MB each)</label>
                 <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">{estimatedPdfUploads} Documents</span>
               </div>
               <input 
@@ -452,7 +625,7 @@ const Pricing = ({ user, profile }) => {
                 onChange={(e) => setEstimatedPdfUploads(parseInt(e.target.value))}
                 className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
               />
-              <span className="text-[10px] text-slate-400 font-medium">Estimated Zap Cost: ~{estimatedPdfUploads * 15} Zaps</span>
+              <span className="text-[10px] text-emerald-600 font-semibold">Upload &amp; parsing cost: 0 Zaps (daily limits apply by tier)</span>
             </div>
           </div>
         </div>
@@ -492,32 +665,31 @@ const Pricing = ({ user, profile }) => {
                     <tr><td className="py-3 px-6 font-semibold">SJR Journal Quality & Quartiles (Q1-Q4)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
 
                     {/* AI Compute */}
-                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">2. AI Synthesis & Reasoning Engine</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Monthly Compute Credits (Zaps)</td><td className="text-center font-bold">500 Zaps</td><td className="text-center font-bold text-blue-600">1,500 Zaps</td><td className="text-center font-bold text-amber-600">3,000 Zaps</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Deep Reasoning 🧠 Chain-of-Thought Synthesis</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Dedicated Model</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">The Peer Reviewer & Risk of Bias Matrix</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Cochrane Standard</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Vision-RAG Multimodal Paper OCR</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Up to 50MB</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Research Gap Detector & Novelty Radar</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
+                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">2. Research Agent &amp; Writing Studio</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Compute Credits (Zaps, Refreshed Every 7 Days)</td><td className="text-center font-bold">{freeMeta.credits.toLocaleString('en-US')} / week</td><td className="text-center font-bold text-blue-600">{starterMeta.credits.toLocaleString('en-US')} / week</td><td className="text-center font-bold text-amber-600">{proMeta.credits.toLocaleString('en-US')} / week</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Papers per Search &amp; Advanced Filters</td><td className="text-center">20 results (Basic)</td><td className="text-center font-bold text-blue-600">100 + Filters</td><td className="text-center font-bold text-amber-600">100 + Filters</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Topic Coaching &amp; Paper Shortlist Discovery</td><td className="text-center font-bold text-emerald-600">0 Zaps</td><td className="text-center font-bold text-emerald-600">0 Zaps</td><td className="text-center font-bold text-emerald-600">0 Zaps</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Deep Reasoning Effort &amp; Evidence Verification</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Dedicated Model</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Writing Studio: AI Pattern &amp; Originality Checks</td><td className="text-center">600 words / run</td><td className="text-center font-bold text-blue-600">10,000 words / run</td><td className="text-center font-bold text-amber-600">10,000 words / run</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Writing Studio: Natural Academic Polisher</td><td className="text-center">2 / day (250w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td></tr>
 
                     {/* Visual Intelligence */}
-                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">3. Universal Visualization Engine (UVE)</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Interactive 2D Knowledge Graphs & Flowcharts</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">3D Mindmaps & Orbital Graph Visualizers</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Molecular Chemistry & Circuit Adapters</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
+                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">3. Visual Analytics &amp; Retention</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Interactive 2D Knowledge Graphs &amp; Flowcharts</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">3D Mindmaps, Math Plots &amp; Molecular Viewers</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Weekly Discipline Digest Email (7-Day Cadence)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
 
                     {/* Exports & Governance */}
-                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">4. Exports, Storage & Support</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Reference Exports / Month (BibTeX, Zotero, Mendeley)</td><td className="text-center">10 / mo</td><td className="text-center font-bold text-blue-600">50 / mo</td><td className="text-center font-bold text-amber-600">100 / mo</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Daily PDF Uploads & Max Size</td><td className="text-center">3 / day (10MB)</td><td className="text-center">9 / day (25MB)</td><td className="text-center font-bold">15 / day (50MB)</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Live Device Concurrency Slots</td><td className="text-center font-bold">2 Devices</td><td className="text-center font-bold">2 Devices</td><td className="text-center font-bold">2 Devices</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Support SLA</td><td className="text-center">Community</td><td className="text-center">Standard Email (24h)</td><td className="text-center font-bold text-amber-600">VIP Priority (1-2h)</td></tr>
+                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">4. Exports, PDFs &amp; Collaboration</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Word (.docx), PDF, APA &amp; BibTeX Exports</td><td className="text-center font-bold text-emerald-600">Included</td><td className="text-center font-bold text-emerald-600">Included</td><td className="text-center font-bold text-emerald-600">Included</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Daily PDF Uploads &amp; Max Size</td><td className="text-center">{freeMeta.dailyPdfs} / day ({freeMeta.maxPdfMb} MB)</td><td className="text-center">{starterMeta.dailyPdfs} / day ({starterMeta.maxPdfMb} MB)</td><td className="text-center font-bold">{proMeta.dailyPdfs} / day ({proMeta.maxPdfMb} MB)</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Research Lab Workspace &amp; Vault</td><td className="text-center">Study Group (3 seats, 50 MB)</td><td className="text-center">Study Group / Lab Join</td><td className="text-center font-bold text-amber-600">Partner / Paid Lab (1 GB Vault)</td></tr>
 
                     {/* Open Research Data Hub */}
                     <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">5. Open Research Data Hub</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Dataset Search (Zenodo, HuggingFace, Dataverse, NCBI GEO)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> 1.8M+ Datasets</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Full Access</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Priority API</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">AI Thesis Topic Generator</td><td className="text-center">1 Preview Topic (Blurred)</td><td className="text-center font-bold text-blue-600">3 Full Topics + Journals</td><td className="text-center font-bold text-amber-600">Unlimited + Research Gaps</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Python / R Starter Code Generator</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Pandas & Tidyverse</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> + Cleaning Pipelines</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Research Gap Analysis & Recommended Models</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Full Analysis</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Dataset Search (Zenodo, HuggingFace, Dataverse, NCBI GEO)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> 1.8M+ Datasets</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Full Access</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Priority Access</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">AI Thesis Topic Generator</td><td className="text-center">1 Preview Topic</td><td className="text-center font-bold text-blue-600">3 Full Topics + Gaps</td><td className="text-center font-bold text-amber-600">3 Full Topics + Gaps + Models</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Python / R Starter Code Generator</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Pandas &amp; Tidyverse</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Pandas &amp; Tidyverse</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Dataset Download (Direct from Source CDN)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
                   </tbody>
                 </table>
@@ -697,7 +869,9 @@ const Pricing = ({ user, profile }) => {
           plan={checkoutModalPlan.id}
           duration={duration}
           basePriceBdt={checkoutModalPlan.basePriceNum || 499}
-          finalPriceBdt={checkoutModalPlan.basePriceNum || 499}
+          finalPriceBdt={checkoutModalPlan.discountedNum ?? checkoutModalPlan.basePriceNum ?? 499}
+          discountPercent={checkoutModalPlan.discPct || 0}
+          couponCode={checkoutModalPlan.appliedCode || ''}
           user={user}
           profile={profile}
           onSuccess={() => {

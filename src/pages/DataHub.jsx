@@ -9,13 +9,14 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Search, Database, Loader2, Sparkles, TrendingUp,
-  ChevronRight, RefreshCw, AlertCircle, ServerCrash,
+  RefreshCw, AlertCircle, ServerCrash,
   Globe, FileSpreadsheet, Beaker, Cpu
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { supabase } from '../supabaseClient';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import AuthModal from '../AuthModal';
 import SEOHead from '../components/SEOHead';
@@ -37,8 +38,7 @@ const TRENDING_PILLS = [
   { label: 'Chest X-Ray', query: 'chest x-ray medical imaging', icon: '🫁' },
 ];
 
-const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
-  const navigate = useNavigate();
+const DataHub = ({ user, profile, onLogout }) => {
   const searchInputRef = useRef(null);
   const debounceRef = useRef(null);
 
@@ -72,15 +72,14 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
   const [trendingDatasets, setTrendingDatasets] = useState([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
 
+  // Saved dataset keys in Supabase bookmarks ("dataset:<id>")
+  const [savedDatasetKeys, setSavedDatasetKeys] = useState(() => new Set());
+
   // User tier
   const userTier = profile?.user_tier || profile?.tier || (user ? 'free' : 'guest');
 
-  // ─── Fetch Trending on Mount ───
-  useEffect(() => {
-    fetchTrending();
-  }, []);
-
-  const fetchTrending = async () => {
+  // ─── Fetch Saved Datasets & Trending on Mount ───
+  const fetchTrending = useCallback(async () => {
     setTrendingLoading(true);
     try {
       const res = await fetch(`${BASE_URL}/api/datasets/trending?limit=6`);
@@ -93,7 +92,35 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
     } finally {
       setTrendingLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchTrending();
+  }, [fetchTrending]);
+
+  useEffect(() => {
+    let active = true;
+    const loadSavedDatasets = async () => {
+      if (!user?.id) {
+        setSavedDatasetKeys(new Set());
+        return;
+      }
+      try {
+        const { data, error: bmErr } = await supabase
+          .from('bookmarks')
+          .select('pmid')
+          .eq('user_id', user.id)
+          .eq('category', 'dataset');
+        if (!bmErr && Array.isArray(data) && active) {
+          setSavedDatasetKeys(new Set(data.map((r) => r.pmid).filter(Boolean)));
+        }
+      } catch (err) {
+        console.warn('[DataHub] Could not load saved datasets:', err);
+      }
+    };
+    loadSavedDatasets();
+    return () => { active = false; };
+  }, [user]);
 
   // ─── Search Function ───
   const performSearch = useCallback(async (searchQuery, searchPage = 1) => {
@@ -199,6 +226,58 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
     setCodeModalOpen(true);
   };
 
+  const handleToggleSaveDataset = async (dataset) => {
+    if (!user?.id) {
+      toast.info('Please sign in to save datasets to your library.');
+      setAuthModalOpen(true);
+      return;
+    }
+    const bookmarkKey = `dataset:${dataset.id}`;
+    const alreadySaved = savedDatasetKeys.has(bookmarkKey);
+    try {
+      if (alreadySaved) {
+        const { error: delErr } = await supabase
+          .from('bookmarks')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('pmid', bookmarkKey);
+        if (delErr) throw delErr;
+        setSavedDatasetKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(bookmarkKey);
+          return next;
+        });
+        toast.success('Removed dataset from Saved Library.');
+      } else {
+        const yearMatch = String(dataset.published_date || '').match(/\b(19|20)\d{2}\b/);
+        const cleanDesc = String(dataset.description || '').replace(/<[^>]*>/g, '').trim();
+        const { error: insErr } = await supabase
+          .from('bookmarks')
+          .insert([{
+            user_id: user.id,
+            pmid: bookmarkKey,
+            title: dataset.title || 'Untitled Dataset',
+            authors: Array.isArray(dataset.authors) ? dataset.authors.join(', ') : (dataset.authors || 'Open Repository'),
+            abstract: cleanDesc.slice(0, 1500),
+            journal: dataset.source || 'Open Dataset',
+            year: yearMatch ? yearMatch[0] : '',
+            pub_date: dataset.published_date || '',
+            doi: dataset.doi || '',
+            url: dataset.source_url || dataset.download_url || '',
+            source: dataset.source || 'dataset',
+            category: 'dataset',
+            full_metadata: { ...dataset, item_type: 'dataset' },
+          }]);
+        if (insErr) throw insErr;
+        setSavedDatasetKeys((prev) => new Set(prev).add(bookmarkKey));
+        toast.success('Dataset saved to your Library!');
+      }
+    } catch (err) {
+      console.error('[DataHub] Save dataset failed:', err);
+      toast.error('Could not update saved dataset.');
+    }
+  };
+
   // ─── SEO Schema ───
   const hubSchema = {
     "@context": "https://schema.org",
@@ -245,17 +324,19 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
               Search <span className="text-[#315CFF]">1.8M+</span> Scientific Datasets
             </h1>
             <p className="text-sm md:text-base text-slate-500 max-w-2xl mx-auto leading-relaxed">
-              Discover open-access datasets from Zenodo (CERN), Hugging Face, Harvard Dataverse, and NCBI GEO. 
+              Discover open-access datasets across 6 live repositories: Zenodo (CERN), Hugging Face, Harvard Dataverse, NCBI GEO, Figshare, and Dryad.
               Generate publishable thesis topics and instant Python/R loading code.
             </p>
 
             {/* Source Logos Row */}
-            <div className="flex items-center justify-center gap-4 md:gap-6 mt-5 flex-wrap">
+            <div className="flex items-center justify-center gap-3 md:gap-4 mt-5 flex-wrap">
               {[
                 { name: 'Zenodo (CERN)', icon: Globe, color: 'text-blue-600' },
                 { name: 'Hugging Face', icon: Database, color: 'text-amber-600' },
                 { name: 'Harvard Dataverse', icon: Beaker, color: 'text-red-600' },
                 { name: 'NCBI GEO', icon: FileSpreadsheet, color: 'text-emerald-600' },
+                { name: 'Figshare', icon: Globe, color: 'text-cyan-600' },
+                { name: 'Dryad Data', icon: Beaker, color: 'text-teal-600' },
               ].map((src) => (
                 <div key={src.name} className="flex items-center gap-1.5 px-3 py-1 bg-white rounded-full border border-slate-200/80 shadow-xs">
                   <src.icon size={13} className={src.color} />
@@ -400,6 +481,8 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
                   key={dataset.id || index}
                   dataset={dataset}
                   index={index}
+                  isSaved={savedDatasetKeys.has(`dataset:${dataset.id}`)}
+                  onToggleSave={handleToggleSaveDataset}
                   onAiTopics={handleAiTopics}
                   onStarterCode={handleStarterCode}
                 />
@@ -462,6 +545,8 @@ const DataHub = ({ user, profile, onLogout, liveUsersCount }) => {
                       key={dataset.id || index}
                       dataset={dataset}
                       index={index}
+                      isSaved={savedDatasetKeys.has(`dataset:${dataset.id}`)}
+                      onToggleSave={handleToggleSaveDataset}
                       onAiTopics={handleAiTopics}
                       onStarterCode={handleStarterCode}
                     />

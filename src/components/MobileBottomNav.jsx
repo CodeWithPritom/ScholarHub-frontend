@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search, Shield, Library, Dna, User, Sparkles } from 'lucide-react';
+import { Home, Search, Sparkles, Library, User } from 'lucide-react';
 
 export const MobileBottomNav = ({ user }) => {
   const location = useLocation();
@@ -13,39 +13,39 @@ export const MobileBottomNav = ({ user }) => {
 
   const navItems = [
     {
-      id: 'search',
-      label: 'Search',
-      icon: Search,
+      id: 'home',
+      label: 'Home',
+      icon: Home,
       path: '/',
-      isActive: currentPath === '/' || currentPath.startsWith('/research')
+      isActive: currentPath === '/'
+    },
+    {
+      id: 'search',
+      label: 'Find Papers',
+      icon: Search,
+      path: '/research',
+      isActive: currentPath.startsWith('/research') && !currentPath.startsWith('/research-dna')
     },
     {
       id: 'auditor',
-      label: 'Auditor',
-      icon: Shield,
+      label: 'Agent',
+      icon: Sparkles,
       path: '/auditor',
       isActive: currentPath.startsWith('/auditor')
     },
     {
       id: 'library',
-      label: 'Library',
+      label: 'Saved',
       icon: Library,
       path: '/library',
       isActive: currentPath.startsWith('/library')
-    },
-    {
-      id: 'dna',
-      label: 'Research DNA',
-      icon: Dna,
-      path: '/dna',
-      isActive: currentPath.startsWith('/dna')
     },
     {
       id: 'profile',
       label: user ? 'Profile' : 'Log In',
       icon: User,
       path: user ? '/profile' : '/auth',
-      isActive: currentPath.startsWith('/profile') || currentPath.startsWith('/settings')
+      isActive: currentPath.startsWith('/profile') || currentPath.startsWith('/settings') || currentPath.startsWith('/research-dna')
     }
   ];
 

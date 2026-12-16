@@ -7,11 +7,23 @@ import {
   ShieldAlert, LogOut, LogIn, Search, Sparkles, RefreshCcw,
   BookOpen, ArrowUpRight, X, FileDown, Megaphone,
   Mail, FileText, GraduationCap, MessageSquare, Copy, Check,
-  Download, FolderPlus, BarChart3, BarChart2, Plus, Loader2, Lock
+  Download, FolderPlus, BarChart3, BarChart2, Plus, Loader2, Lock, Database, ExternalLink
 } from 'lucide-react';
+import {
+  isSafeHttpUrl,
+  normalizeSourceEntries,
+  getAssetFlags,
+  getPrimaryIdentifier,
+  getDisplayJournal,
+  getUniquePaperKey,
+  getBookmarkPmid,
+  normalizeQuartile,
+  getQuartileBadgeClasses
+} from './utils/urlSafety';
 import { supabase } from './supabaseClient';
 import { BASE_URL, fireSessionExpired, fireDeviceSyncError, notifyCreditsUpdated } from './utils/api';
 import { getOrCreateDeviceId, ensureDeviceIsRegistered } from './utils/deviceSync';
+import { trackEvent } from './utils/analytics';
 import Footer from './Footer';
 import AuthModal from './AuthModal';
 import WorkspaceLayout from './components/WorkspaceLayout';
@@ -188,9 +200,16 @@ const formatMarkdown = (text) => {
   return elements;
 };
 
+const escapeHtml = (str = '') => String(str)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
 const formatMarkdownToHTML = (text) => {
   if (!text) return '';
-  let html = text;
+  let html = escapeHtml(text);
   html = html.replace(/^### (.*$)/gim, '<h2>$1</h2>');
   html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
   html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
@@ -236,17 +255,111 @@ const exportToPDF = (content) => {
 // Quick-View Sidebar component
 const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier }) => {
   const navigate = useNavigate();
+  const [mergedPaper, setMergedPaper] = useState(paper);
+  const [isSyncingDetails, setIsSyncingDetails] = useState(false);
 
-  const title = paper?.title || 'No Title Available';
-  const authors = paper?.authors || 'Authors not listed';
-  const abstract = paper?.abstract || 'No abstract text available.';
-  const pmid = paper?.pmid || '';
+  const routeId = getBookmarkPmid(paper);
+
+  useEffect(() => {
+    setMergedPaper(paper);
+    if (!paper) return;
+
+    const alreadyRich = Boolean(
+      (paper.full_contents && paper.full_contents.length > 0) ||
+      (paper.figures && paper.figures.length > 0)
+    );
+    const cacheKey = `paper_detail_v2_${routeId}`;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed?.main_article) {
+          setMergedPaper(prev => ({
+            ...prev,
+            ...parsed.main_article,
+            journal: getDisplayJournal(parsed.main_article) || getDisplayJournal(prev) || '',
+            citationCount: Math.max(Number(prev?.citationCount ?? 0), Number(parsed.main_article?.citationCount ?? 0)),
+            sources: (parsed.main_article.sources?.length || 0) >= (prev?.sources?.length || 0)
+              ? parsed.main_article.sources
+              : (prev?.sources || []),
+            datasets: (prev?.datasets?.length || 0) > 0 ? prev.datasets : (parsed.main_article.datasets || []),
+          }));
+          setIsSyncingDetails(false);
+          return;
+        }
+      }
+    } catch { /* ignore */ }
+
+    if (alreadyRich || !routeId || routeId === 'N/A') {
+      setIsSyncingDetails(false);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const safetyTimer = setTimeout(() => controller.abort(), 3500);
+    setIsSyncingDetails(true);
+
+    fetch(`${BASE_URL}/paper/${encodeURIComponent(routeId)}`, { signal: controller.signal })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data?.main_article) return;
+        const inc = data.main_article;
+        setMergedPaper(prev => {
+          const prevAbs = String(prev?.abstract || '').trim();
+          const incAbs = String(inc.abstract || '').trim();
+          const bestAbs = incAbs && incAbs !== 'No abstract available.' && (prevAbs === 'No abstract available.' || incAbs.length >= prevAbs.length)
+            ? incAbs
+            : (prevAbs || incAbs || 'No abstract available.');
+          const combined = {
+            ...prev,
+            ...inc,
+            journal: getDisplayJournal(inc) || getDisplayJournal(prev) || '',
+            abstract: bestAbs,
+            citationCount: Math.max(Number(prev?.citationCount ?? 0), Number(inc.citationCount ?? 0)),
+            pdf_url: inc.pdf_url || prev?.pdf_url || null,
+            pdf_sources: (inc.pdf_sources?.length || 0) > 0 ? inc.pdf_sources : (prev?.pdf_sources || []),
+            full_text_url: inc.full_text_url || prev?.full_text_url || null,
+            figures: (inc.figures?.length || 0) > 0 ? inc.figures : (prev?.figures || []),
+            full_contents: (inc.full_contents?.length || 0) > 0 ? inc.full_contents : (prev?.full_contents || []),
+            datasets: (prev?.datasets?.length || 0) > 0 ? prev.datasets : (inc.datasets || []),
+            sources: (inc.sources?.length || 0) >= (prev?.sources?.length || 0) ? inc.sources : (prev?.sources || []),
+          };
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify({ ...data, main_article: combined }));
+          } catch { /* ignore */ }
+          return combined;
+        });
+      })
+      .catch(() => { /* fallback smoothly to search card record */ })
+      .finally(() => {
+        clearTimeout(safetyTimer);
+        if (!cancelled) setIsSyncingDetails(false);
+      });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(safetyTimer);
+      controller.abort();
+    };
+  }, [paper, routeId]);
+
+  const activePaper = mergedPaper || paper;
+  const title = activePaper?.title || 'No Title Available';
+  const authors = activePaper?.authors || 'Authors not listed';
+  const abstract = activePaper?.abstract || 'No abstract text available.';
+  const displayJournal = getDisplayJournal(activePaper);
+  const displayQuartile = normalizeQuartile(activePaper);
+  const citationCountNum = Number(activePaper?.citationCount ?? activePaper?.citation_count ?? 0);
+  const idInfo = getPrimaryIdentifier(activePaper);
+  const sources = normalizeSourceEntries(activePaper);
+  const assets = getAssetFlags(activePaper);
 
   const handleFindProfessor = () => {
-    if (paper.author_orcid) {
-      window.open(`https://orcid.org/${paper.author_orcid}`, '_blank');
+    if (activePaper.author_orcid) {
+      window.open(`https://orcid.org/${activePaper.author_orcid}`, '_blank');
     } else {
-      const authorQuery = paper.full_authors?.[0] || paper.authors?.split(',')[0] || '';
+      const authorQuery = activePaper.full_authors?.[0] || activePaper.authors?.split(',')[0] || '';
       if (authorQuery) {
         window.open(`https://google.com/search?q=${encodeURIComponent(authorQuery + ' university email contact')}`, '_blank');
       } else {
@@ -266,6 +379,46 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
       {/* Top Header */}
       <div className="p-6 border-b border-slate-100 flex items-start justify-between bg-slate-50/50">
         <div className="flex-1 pr-4">
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            <span className="px-2 py-0.5 rounded-md bg-slate-200/70 text-slate-700 text-[10px] font-black uppercase tracking-wider">
+              {idInfo.label}: {idInfo.value}
+            </span>
+            {displayJournal && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider">
+                {displayJournal}
+              </span>
+            )}
+            {displayQuartile && (
+              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider ${getQuartileBadgeClasses(displayQuartile)}`}>
+                {displayQuartile}
+              </span>
+            )}
+            {citationCountNum > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black uppercase tracking-wider">
+                {citationCountNum.toLocaleString()} Citations
+              </span>
+            )}
+            {assets.hasPdf && (
+              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black uppercase tracking-wider">
+                PDF Available
+              </span>
+            )}
+            {assets.hasFullText && (
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase tracking-wider">
+                Full Text
+              </span>
+            )}
+            {assets.hasFigures && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider">
+                Figures ({assets.figureCount})
+              </span>
+            )}
+            {assets.hasDataset && (
+              <span className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-black uppercase tracking-wider">
+                Dataset
+              </span>
+            )}
+          </div>
           <h3 className="text-lg font-black text-[#171717] leading-snug tracking-tight mb-2 line-clamp-3">
             {title}
           </h3>
@@ -283,14 +436,118 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
 
       {/* Middle Content Section */}
       <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin scrollbar-thumb-slate-200">
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-[0.2em] mb-3">
-            Abstract Overview
-          </span>
-          <div className="text-sm text-slate-600 leading-relaxed font-medium font-sans">
-            {abstract}
+        {isSyncingDetails ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 flex items-center gap-3">
+              <Loader2 size={18} className="animate-spin text-indigo-600 shrink-0" />
+              <div>
+                <p className="text-[11px] font-black text-indigo-800 uppercase tracking-wider">
+                  Syncing &amp; Merging Multi-Source Data
+                </p>
+                <p className="text-xs font-medium text-slate-600 mt-0.5">
+                  Checking full text, PDFs, figures &amp; citations...
+                </p>
+              </div>
+            </div>
+            <div className="space-y-3 animate-pulse">
+              <div className="h-16 bg-slate-100 rounded-2xl w-full" />
+              <div className="h-4 bg-slate-200 rounded w-1/3" />
+              <div className="h-4 bg-slate-200 rounded w-full" />
+              <div className="h-4 bg-slate-200 rounded w-11/12" />
+              <div className="h-4 bg-slate-200 rounded w-4/5" />
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            {sources.length > 0 && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                  <Database size={12} className="text-indigo-500" />
+                  {sources.length > 1 ? `Found Across ${sources.length} Sources` : 'Source Attribution'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {sources.map((src, idx) =>
+                    isSafeHttpUrl(src.url) ? (
+                      <a
+                        key={idx}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-bold transition-colors"
+                      >
+                        <span>{src.name}{src.key === 'unpaywall' && src.has_pdf ? ' PDF' : (src.has_dataset ? ' Dataset' : '')}</span>
+                        <ArrowUpRight size={11} />
+                      </a>
+                    ) : (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 text-[11px] font-bold"
+                      >
+                        {src.name}
+                      </span>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
+
+            {(assets.hasPdf || assets.fullTextUrl) && (
+              <div className="flex flex-wrap gap-2">
+                {assets.hasPdf && (
+                  <a
+                    href={assets.pdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-colors shadow-xs"
+                  >
+                    <FileText size={13} /> Open PDF <ExternalLink size={12} />
+                  </a>
+                )}
+                {assets.fullTextUrl && (
+                  <a
+                    href={assets.fullTextUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-colors shadow-xs"
+                  >
+                    <BookOpen size={13} /> Full Text <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-[0.2em] mb-3">
+                Abstract Overview
+              </span>
+              <div className="text-sm text-slate-600 leading-relaxed font-medium font-sans">
+                {abstract}
+              </div>
+            </div>
+
+            {assets.hasDataset && (
+              <div className="p-4 rounded-2xl bg-violet-50/60 border border-violet-200/70 space-y-2">
+                <div className="text-[10px] font-black text-violet-700 uppercase tracking-widest flex items-center gap-1.5">
+                  <Database size={12} /> Linked Datasets &amp; Code ({assets.datasets.length})
+                </div>
+                <div className="space-y-1.5">
+                  {assets.datasets.map((ds, idx) => (
+                    <a
+                      key={idx}
+                      href={ds.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white hover:bg-violet-50 border border-violet-100 text-xs font-bold text-slate-700 transition-colors"
+                    >
+                      <span className="truncate">{ds.source}: {ds.title}</span>
+                      <ExternalLink size={12} className="text-violet-600 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* Bottom Action Hub */}
@@ -298,7 +555,7 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
         <div className="grid grid-cols-2 gap-3">
           {/* Full Analysis (Primary action) */}
           <button
-            onClick={() => navigate(`/paper/${encodeURIComponent(pmid)}`, { state: { article: paper } })}
+            onClick={() => navigate(`/paper/${encodeURIComponent(routeId)}`, { state: { article: activePaper } })}
             className="col-span-2 w-full py-3.5 bg-slate-900 text-white hover:bg-slate-800 rounded-xl text-xs font-black uppercase tracking-widest transition-all shadow-md flex items-center justify-center gap-2"
           >
             <FileText size={14} /> Full Analysis
@@ -306,7 +563,7 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
 
           {/* Find Related */}
           <button
-            onClick={() => navigate(`/paper/${encodeURIComponent(pmid)}`, { state: { article: paper } })}
+            onClick={() => navigate(`/paper/${encodeURIComponent(routeId)}`, { state: { article: activePaper } })}
             className="w-full py-3 px-4 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-black border border-slate-200 hover:border-slate-300 transition-all flex items-center justify-center gap-2"
           >
             <Search size={14} /> Find Related
@@ -314,7 +571,7 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
 
           {/* Find Professor */}
           <button
-            onClick={() => navigate(`/paper/${encodeURIComponent(pmid)}`, { state: { article: paper } })}
+            onClick={() => navigate(`/paper/${encodeURIComponent(routeId)}`, { state: { article: activePaper } })}
             className="w-full py-3 px-4 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-black border border-slate-200 hover:border-slate-300 transition-all flex items-center justify-center gap-2"
           >
             <GraduationCap size={14} /> Find Professor
@@ -322,10 +579,10 @@ const SidePanel = ({ paper, onClose, onChatWithPaper, onFindRelated, userTier })
 
           {/* Chat with Paper */}
           <button
-            onClick={onChatWithPaper}
-            className="col-span-2 w-full py-3 px-4 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-black border border-slate-200 hover:border-slate-300 transition-all flex items-center justify-center gap-2"
+            onClick={() => onChatWithPaper(activePaper)}
+            className="col-span-2 w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
-            <MessageSquare size={14} /> Chat with Paper
+            <MessageSquare size={14} /> Chat with Paper in Research Agent
           </button>
         </div>
       </div>
@@ -364,19 +621,21 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     setShowAuditDropdown(false);
     if (!selectedPapers || selectedPapers.length === 0) return;
 
-    const userTier = (profile?.tier || profile?.current_tier || 'free').toLowerCase();
-    if (mode === 'report' && userTier !== 'starter' && userTier !== 'pro') {
+    const effectiveTier = (userTier || profile?.tier || profile?.current_tier || 'free').toLowerCase();
+    if (mode === 'report' && effectiveTier !== 'starter' && effectiveTier !== 'pro') {
       setStarterUnlockModalOpen(true);
       toast.info("Full Research Report generation is reserved for Starter and Pro members.");
       return;
     }
 
     // Clear old chat history and session ID to start clean session for selected papers
+    const nextWorkflow = mode === 'systematic' ? 'systematic' : mode === 'report' ? 'report' : 'chat';
     sessionStorage.removeItem('auditor_messages');
     sessionStorage.removeItem('auditor_sessionId');
     sessionStorage.setItem('auditor_activePapers', JSON.stringify(selectedPapers));
-    sessionStorage.setItem('auditor_activeWorkflow', mode === 'systematic' ? 'systematic' : mode === 'report' ? 'report' : 'chat');
+    sessionStorage.setItem('auditor_activeWorkflow', nextWorkflow);
     sessionStorage.setItem('auditor_autoTrigger', mode);
+    sessionStorage.setItem('auditor_chatInitiated', 'true');
 
     navigate('/auditor');
   };
@@ -468,9 +727,9 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       let skippedCount = 0;
 
       for (const paper of selectedPapers) {
-        const pmid = paper.pmid || 'N/A';
+        const pmid = getBookmarkPmid(paper);
         const title = paper.title || 'No Title Available';
-        const journal = paper.journal || 'Unknown Journal';
+        const journal = getDisplayJournal(paper) || '';
         
         const { data: existing } = await supabase
           .from('bookmarks')
@@ -511,6 +770,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       }
 
       if (savedCount > 0) {
+        trackEvent('bookmark', 'library', 'bulk_save', savedCount);
         toast.success(`Saved ${savedCount} papers to library!`);
       } else if (skippedCount > 0) {
         toast.info('Selected papers are already in your library.');
@@ -526,10 +786,11 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
   };
 
   const handleToggleSelect = (paper) => {
+    const targetKey = getUniquePaperKey(paper);
     setSelectedPapers(prev => {
-      const exists = prev.some(p => p.pmid === paper.pmid);
+      const exists = prev.some(p => getUniquePaperKey(p) === targetKey);
       if (exists) {
-        return prev.filter(p => p.pmid !== paper.pmid);
+        return prev.filter(p => getUniquePaperKey(p) !== targetKey);
       } else {
         return [...prev, paper];
       }
@@ -699,6 +960,26 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
           }
         } catch (subErr) {
           console.error("Error fetching subscription expiry:", subErr);
+        }
+
+        // Elevate effective tier to 'pro' if member belongs to an active Paid/Partner Pro Lab
+        if (tier !== 'pro') {
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session?.access_token) {
+              const entRes = await fetch(`${BASE_URL}/api/research-lab/access`, {
+                headers: { Authorization: `Bearer ${session.access_token}` }
+              });
+              if (entRes.ok) {
+                const entData = await entRes.json();
+                if (entData?.pro_entitlement) {
+                  tier = 'pro';
+                }
+              }
+            }
+          } catch {
+            // Non-blocking fallback to personal tier
+          }
         }
 
         setUserTier(tier);
@@ -957,12 +1238,62 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     const val = sessionStorage.getItem('results');
     return val ? JSON.parse(val) : [];
   });
+  const [searchMeta, setSearchMeta] = useState(() => {
+    try {
+      const val = sessionStorage.getItem('searchMeta');
+      if (val) return JSON.parse(val);
+    } catch { /* ignore */ }
+    return { totalMatched: 0, tierLimit: 20, isTruncated: false };
+  });
 
   const [resultLimit, setResultLimit] = useState(50);
 
   const [startDate, setStartDate] = useState(() => getStorage('startDate', ''));
   const [endDate, setEndDate] = useState(() => getStorage('endDate', ''));
   const [sortBy, setSortBy] = useState(() => getStorage('sortBy', 'relevance'));
+
+  const sortArticlesClient = (list, mode) => {
+    if (!Array.isArray(list) || list.length <= 1) return list || [];
+    const copy = [...list];
+    const m = String(mode || 'relevance').toLowerCase();
+    if (m === 'citations') {
+      return copy.sort((a, b) => Number(b.citationCount ?? 0) - Number(a.citationCount ?? 0));
+    }
+    if (m === 'date') {
+      const yrOf = (x) => {
+        const y = parseInt(String(x?.year || x?.date || '').match(/\b(19|20)\d{2}\b/)?.[0] || '0', 10);
+        const nowY = new Date().getFullYear();
+        const cits = Number(x?.citationCount ?? 0);
+        return { stub: y > nowY && cits === 0 ? 1 : 0, y, ts: Number(x?.timestamp || 0) };
+      };
+      return copy.sort((a, b) => {
+        const ka = yrOf(a);
+        const kb = yrOf(b);
+        if (ka.stub !== kb.stub) return ka.stub - kb.stub;
+        if (kb.y !== ka.y) return kb.y - ka.y;
+        return kb.ts - ka.ts;
+      });
+    }
+    if (m === 'open_access') {
+      return copy.sort((a, b) => {
+        const aPdf = a.pdf_url ? 1 : 0;
+        const bPdf = b.pdf_url ? 1 : 0;
+        if (bPdf !== aPdf) return bPdf - aPdf;
+        const aFt = a.full_text_url ? 1 : 0;
+        const bFt = b.full_text_url ? 1 : 0;
+        if (bFt !== aFt) return bFt - aFt;
+        return Number(b.match_quality_score ?? b.relevance_score ?? 0) - Number(a.match_quality_score ?? a.relevance_score ?? 0);
+      });
+    }
+    return copy.sort((a, b) => Number(b.match_quality_score ?? b.relevance_score ?? 0) - Number(a.match_quality_score ?? a.relevance_score ?? 0));
+  };
+
+  const handleQuickSortChange = (nextSort) => {
+    setSortBy(nextSort);
+    if (articles && articles.length > 0) {
+      setArticles(prev => sortArticlesClient(prev, nextSort));
+    }
+  };
 
   const [globalLatestPaper, setGlobalLatestPaper] = useState(null);
   const [globalLatestLoading, setGlobalLatestLoading] = useState(true);
@@ -997,13 +1328,18 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
   const handle402Expiry = () => {
     setUserTier('free');
     sessionStorage.clear();
-    setResultLimit(50);
+    setResultLimit(20);
     setShowExpiryToast(true);
     setTimeout(() => setShowExpiryToast(false), 5000);
 
     // Fire global event → App.jsx downgrades profile.tier to 'free' + redirects to /pricing
     fireSessionExpired('Your premium session has expired. Please renew to continue using Pro features.');
   };
+
+  useEffect(() => {
+    const effectiveMax = userTier === 'free' ? 20 : 100;
+    setResultLimit(prev => (userTier === 'free' ? 20 : (prev === 20 ? 50 : Math.min(prev, effectiveMax))));
+  }, [userTier]);
 
   useEffect(() => {
     try {
@@ -1015,6 +1351,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       sessionStorage.setItem('sortBy', sortBy);
       sessionStorage.setItem('aiWidgetMode', aiWidgetMode);
       sessionStorage.setItem('results', JSON.stringify(articles));
+      sessionStorage.setItem('searchMeta', JSON.stringify(searchMeta));
       sessionStorage.setItem('aiSummary', aiSummary);
       sessionStorage.setItem('hasSearched', JSON.stringify(hasSearched));
       sessionStorage.setItem('aiPromptVisible', JSON.stringify(aiPromptVisible));
@@ -1039,7 +1376,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     setStartDate('');
     setEndDate('');
     setSortBy('relevance');
-    setResultLimit(50);
+    setResultLimit(userTier === 'free' ? 20 : 50);
   };
 
   const fetchGlobalLatest = async (forceRefresh = false) => {
@@ -1143,7 +1480,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     setAiChatOpen(true);
     setAiWidgetMode('normal');
     setAiThinking(true);
-    setAiStep('Initializing Llama 3.1 Synthesis Engine...');
+    setAiStep('Preparing Literature Synthesis...');
     setAiProgress(10);
     setChatHistory([]);
     setAiSummary('');
@@ -1393,11 +1730,22 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     if (cooldownTime > 0) return;
     if (fetchCooldown > 0) return;
 
-    const queryKey = `cache_${currentSearchTerm}_${resultLimit}_${startDate}_${endDate}_${sortBy}`;
+    trackEvent('search', 'research', searchMode || 'papers', Number(resultLimit || 20));
+
+    const queryKey = `cache_v5_${currentSearchTerm}_${resultLimit}_${startDate}_${endDate}_${sortBy}`;
     const cachedData = sessionStorage.getItem(queryKey);
     if (cachedData) {
-      const results = JSON.parse(cachedData);
+      const parsed = JSON.parse(cachedData);
+      const results = Array.isArray(parsed) ? parsed : (parsed.articles || []);
+      const metaObj = Array.isArray(parsed)
+        ? { totalMatched: results.length, tierLimit: userTier === 'free' ? 20 : 100, isTruncated: false }
+        : {
+            totalMatched: Number(parsed.totalMatched ?? results.length),
+            tierLimit: Number(parsed.tierLimit ?? (userTier === 'free' ? 20 : 100)),
+            isTruncated: Boolean(parsed.isTruncated),
+          };
       setArticles(results);
+      setSearchMeta(metaObj);
       setHasSearched(true);
       setLastSearched(currentSearchTerm);
       if (results.length > 0) {
@@ -1425,7 +1773,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
 
-      const fetchUrl = `${BASE_URL}/api/search?keyword=${encodeURIComponent(currentSearchTerm)}&limit=${resultLimit}&start_date=${startDate}&end_date=${endDate}&sort_by=${sortBy}`;
+      const fetchUrl = `${BASE_URL}/api/search?keyword=${encodeURIComponent(currentSearchTerm)}&limit=${resultLimit}&start_date=${startDate}&end_date=${endDate}&sort_by=${sortBy}&fast=true`;
 
       const fetchHeaders = { 'Content-Type': 'application/json' };
       if (token) {
@@ -1519,9 +1867,19 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       }
 
       const results = searchData.articles || (searchData.payload && searchData.payload.articles) || (searchData.result && searchData.result.articles) || [];
-      sessionStorage.setItem(queryKey, JSON.stringify(results));
+      const totalMatched = Number(
+        searchData.total_matched ??
+        searchData.cognitive_metadata?.total_validated ??
+        results.length
+      );
+      const tierLimitVal = Number(searchData.tier_limit ?? (userTier === 'free' ? 20 : 100));
+      const isTruncatedVal = Boolean(searchData.is_truncated ?? (totalMatched > results.length));
+      const nextMeta = { totalMatched, tierLimit: tierLimitVal, isTruncated: isTruncatedVal };
+
+      sessionStorage.setItem(queryKey, JSON.stringify({ articles: results, ...nextMeta }));
 
       // Race Condition Guard: Ensure articles are updated in state BEFORE completing loading state
+      setSearchMeta(nextMeta);
       setArticles(results);
 
       if (results.length > 0) {
@@ -1564,10 +1922,11 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
 
   const executeForceRefresh = () => {
     setShowRefreshModal(false);
-    const queryKey = `cache_${searchTerm}_${resultLimit}_${startDate}_${endDate}_${sortBy}`;
+    const queryKey = `cache_v5_${searchTerm}_${resultLimit}_${startDate}_${endDate}_${sortBy}`;
     sessionStorage.removeItem(queryKey);
 
     sessionStorage.removeItem('results');
+    sessionStorage.removeItem('searchMeta');
     sessionStorage.removeItem('aiSummary');
     sessionStorage.removeItem('hasSearched');
     sessionStorage.removeItem('chatHistory');
@@ -1608,34 +1967,60 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
   }, []);
 
   const [isRefining, setIsRefining] = useState(false);
+  const [refinedMeta, setRefinedMeta] = useState(null);
   const handleAiRefine = async () => {
-    if (!searchTerm.trim()) return;
+    if (!searchTerm.trim() || isRefining) return;
     setIsRefining(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (!token) {
+        toast.info('Please sign in to refine your research query with AI.');
+        setShowAuthModal(true);
+        return;
+      }
 
       const res = await fetch(`${BASE_URL}/ai/refine-query`, {
         method: 'POST',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({ raw_query: searchTerm })
       });
+
+      if (res.status === 401) {
+        toast.info('Session expired — please sign in to refine queries.');
+        setShowAuthModal(true);
+        return;
+      }
+
       if (res.ok) {
         const data = await res.json();
-        if (data.refined_query) {
-          const oldTerm = searchTerm.trim();
-          const newTerm = data.refined_query.trim();
-          setSearchTerm(newTerm);
-          if (oldTerm.toLowerCase() !== newTerm.toLowerCase()) {
-            toast.success(`Query refined: "${newTerm}"`);
-          } else {
-            toast.info('Query is already optimal.');
-          }
+        const oldTerm = searchTerm.trim();
+        const newTerm = (data.refined_query || oldTerm).trim();
+        setSearchTerm(newTerm);
+        setRefinedMeta({
+          originalQuery: oldTerm,
+          refined_query: newTerm,
+          entities: Array.isArray(data.entities) ? data.entities : [],
+          synonyms: Array.isArray(data.synonyms) ? data.synonyms : [],
+          suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+          boolean_query: data.boolean_query || ''
+        });
+        if (oldTerm.toLowerCase() !== newTerm.toLowerCase()) {
+          toast.success(`Query refined to "${newTerm}"`);
+        } else {
+          toast.info('Query is already optimal — searching now.');
         }
+        await searchPubMed(null, newTerm);
       } else {
-        toast.error('Could not refine query right now.');
+        let detail = 'Could not refine query right now.';
+        try {
+          const errData = await res.json();
+          if (errData?.detail) detail = errData.detail;
+        } catch { /* ignore */ }
+        toast.error(detail);
       }
     } catch (err) {
       console.error('AI Refine error:', err);
@@ -1697,8 +2082,8 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
   return (
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
       <SEOHead
-        title="Universal Literature Discovery & Research Explorer | ScholarHub AI"
-        description="Search 250M+ scientific articles across PubMed, arXiv, Nature, Springer, Wiley, and OpenAlex with AI synthesis and real-time SJR quartile analytics."
+        title="Find Papers | Academic Literature Search | ScholarHub AI"
+        description="Search peer-reviewed articles across PubMed, arXiv, and OpenAlex in one unified academic workspace."
         canonicalPath="/research"
       />
 
@@ -1774,28 +2159,28 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                 className="flex flex-col items-center text-center w-full 2xl:px-12 mx-auto mb-8 md:mb-16"
               >
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-black bg-blue-50 text-blue-600 mb-4 uppercase tracking-widest shadow-sm border border-blue-100">
-                  <Search size={14} /> Professional Search Engine
+                  <Search size={14} /> Academic Paper Search
                 </div>
                 <h2 className="text-4xl md:text-6xl font-black text-[#171717] tracking-tight leading-[0.95] mb-6">
-                  Analytical <span className="text-blue-600">Dashboard.</span>
+                  Find <span className="text-blue-600">Papers.</span>
                 </h2>
                 <p className="text-lg text-slate-700 max-w-2xl mx-auto leading-relaxed font-medium">
-                  Real-time synchronization with Global Research Databases. Execute advanced queries across 7 disciplines.
+                  Search peer-reviewed articles across PubMed, arXiv, and OpenAlex in one place.
                 </p>
               </motion.div>
             )}
           </AnimatePresence>
 
           {/* Important User Guidance Note */}
-          <div className="w-full 2xl:px-12 mx-auto mb-6 p-4 rounded-2xl bg-amber-50/90 border border-amber-200/90 shadow-xs flex items-start gap-3.5 text-left transition-all">
+          <div data-tour="find-agent-link" className="w-full 2xl:px-12 mx-auto mb-6 p-4 rounded-2xl bg-amber-50/90 border border-amber-200/90 shadow-xs flex items-start gap-3.5 text-left transition-all">
             <div className="p-2 bg-amber-100/90 rounded-xl text-amber-700 shrink-0 mt-0.5 shadow-2xs">
               <BookOpen size={18} />
             </div>
             <div className="flex-1 text-xs md:text-sm text-slate-700 leading-relaxed font-medium">
               <strong className="font-extrabold text-amber-900 block mb-0.5 text-xs md:text-sm uppercase tracking-wider">
-                📌 Important Note for Researchers:
+                📌 Search Tip for Best Results:
               </strong>
-              For the highest precision in Research Hub, use short keywords (1-4 words). For long prompts, complex queries, and multi-layered analysis, please use the <Link to="/auditor" className="text-indigo-600 font-extrabold underline hover:text-indigo-800 transition-colors">Auditor Agent</Link>.
+              For the highest precision in Find Papers, use short keywords (1-4 words). For long prompts, PDF analysis, and multi-paper synthesis, please open <Link to="/auditor" className="text-indigo-600 font-extrabold underline hover:text-indigo-800 transition-colors">Research Agent</Link>.
             </div>
           </div>
 
@@ -1833,7 +2218,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 lg:gap-16 items-start">
-            <div className="lg:col-span-3">
+            <div data-tour="find-search-bar" className="lg:col-span-3">
               <SearchBar
                 portal="universal"
                 userTier={userTier}
@@ -1864,6 +2249,12 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                 setStarterUnlockModalOpen={setStarterUnlockModalOpen}
                 isRefining={isRefining}
                 handleAiRefine={handleAiRefine}
+                refinedMeta={refinedMeta}
+                onDismissRefinedMeta={() => setRefinedMeta(null)}
+                onSelectRefinedPill={(pill) => {
+                  setSearchTerm(pill);
+                  searchPubMed(null, pill);
+                }}
               />
             </div>
 
@@ -2075,16 +2466,36 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
             <h3 className="text-3xl font-black text-[#171717] tracking-tight">
               {hasSearched ? 'Analysis Results' : 'Research Feed'}
             </h3>
-            {hasSearched && !loading && articles.length > 0 && (
-              <div className="flex items-center gap-2">
-                <span className="px-4 py-1.5 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest">
-                  {articles.length} Papers
-                </span>
-                <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
-                  Top {resultLimit} Analysis
-                </span>
-              </div>
-            )}
+            {hasSearched && !loading && articles.length > 0 && (() => {
+              const effectiveTotal = Math.max(searchMeta.totalMatched || 0, articles.length);
+              const showRatio = effectiveTotal > articles.length;
+              const sortLabelMap = {
+                relevance: 'Ranked by Match & Quality',
+                citations: 'Sorted by Most Cited',
+                date: 'Sorted by Newest',
+                open_access: 'Open Access First',
+              };
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-4 py-1.5 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest">
+                    {showRatio
+                      ? `Showing Top ${articles.length} of ${effectiveTotal} Matched Papers`
+                      : `${articles.length} Matched Papers`}
+                  </span>
+                  <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
+                    {sortLabelMap[sortBy] || 'Ranked by Match & Quality'}
+                  </span>
+                  {(showRatio || searchMeta.isTruncated) && userTier === 'free' && (
+                    <Link
+                      to="/pricing"
+                      className="text-[11px] font-bold text-[#315CFF] hover:text-[#2547d0] bg-blue-50/70 hover:bg-blue-50 px-3 py-1 rounded-full border border-blue-200/70 transition-colors"
+                    >
+                      Upgrade for up to 100 papers/search →
+                    </Link>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex items-center justify-center gap-4 flex-wrap">
@@ -2097,7 +2508,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
 
 
 
-        <div ref={resultsRef} className="scroll-mt-8">
+        <div ref={resultsRef} data-tour="find-results-area" className="scroll-mt-8">
           <ArticleGrid
             articles={articles}
             hasSearched={hasSearched}
@@ -2115,9 +2526,12 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
             selectedPapers={selectedPapers}
             onToggleSelect={handleToggleSelect}
             isSyncing={isSyncing}
+            searchMeta={searchMeta}
+            sortBy={sortBy}
+            onSortChange={handleQuickSortChange}
             onRetryDeviceSync={async () => {
               if (user?.id) {
-                toast.info("Re-registering device with research hub...");
+                toast.info("Re-registering device with ScholarHub...");
                 const res = await ensureDeviceIsRegistered(user.id);
                 if (res.synced) {
                   toast.success("Device successfully registered!");
@@ -2133,7 +2547,8 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                 setSelectedPapers(prev => {
                   const newPapers = [...prev];
                   visibleArticles.forEach(art => {
-                    if (!newPapers.some(p => p.pmid === art.pmid)) {
+                    const artKey = getUniquePaperKey(art);
+                    if (!newPapers.some(p => getUniquePaperKey(p) === artKey)) {
                       newPapers.push(art);
                     }
                   });
@@ -2141,7 +2556,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                 });
               } else {
                 setSelectedPapers(prev => 
-                  prev.filter(p => !visibleArticles.some(va => va.pmid === p.pmid))
+                  prev.filter(p => !visibleArticles.some(va => getUniquePaperKey(va) === getUniquePaperKey(p)))
                 );
               }
             }}
@@ -2179,9 +2594,17 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
           <SidePanel
             paper={selectedPaper}
             onClose={() => setSelectedPaper(null)}
-            onChatWithPaper={() => {
-              handleChatWithPaper(selectedPaper);
+            onChatWithPaper={(paperToChat) => {
+              const targetPaper = paperToChat || selectedPaper;
+              if (!targetPaper) return;
+              sessionStorage.removeItem('auditor_messages');
+              sessionStorage.removeItem('auditor_sessionId');
+              sessionStorage.setItem('auditor_activePapers', JSON.stringify([targetPaper]));
+              sessionStorage.setItem('auditor_activeWorkflow', 'chat');
+              sessionStorage.setItem('auditor_autoTrigger', 'chat');
+              sessionStorage.setItem('auditor_chatInitiated', 'true');
               setSelectedPaper(null);
+              navigate('/auditor');
             }}
             onFindRelated={() => {
               searchPubMed(null, selectedPaper.title);
@@ -2210,7 +2633,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-black text-[#171717] leading-none truncate">{litReviewTitle}</h3>
-                    <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mt-1">Llama 3.1 PRO Synthesis</p>
+                    <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mt-1">AI Literature Synthesis</p>
                   </div>
                 </div>
                 {!litReviewLoading && (

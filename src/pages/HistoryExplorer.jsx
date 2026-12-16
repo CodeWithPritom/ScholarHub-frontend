@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import { supabase } from '../supabaseClient';
 
-const HistoryExplorer = ({ user, onLogout }) => {
+const HistoryExplorer = ({ user, profile, onLogout }) => {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -106,7 +106,7 @@ const HistoryExplorer = ({ user, onLogout }) => {
   };
 
   return (
-    <WorkspaceLayout user={user} onLogout={onLogout}>
+    <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
       <div className="-mx-4 -my-6 md:-mx-6 md:-my-10 bg-slate-50 text-slate-900 min-h-[calc(100vh-64px)] flex flex-col font-sans">
 
         {/* Header */}
@@ -114,8 +114,8 @@ const HistoryExplorer = ({ user, onLogout }) => {
           <div className="flex items-center gap-3">
             <History size={18} className="text-slate-500" />
             <div>
-              <h1 className="text-base font-bold text-slate-900 tracking-tight">History Explorer</h1>
-              <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">All past audit sessions</p>
+              <h1 className="text-base font-bold text-slate-900 tracking-tight">Recent Sessions</h1>
+              <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">All past literature reviews &amp; PDF chats</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -140,7 +140,7 @@ const HistoryExplorer = ({ user, onLogout }) => {
               className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
             >
               <ArrowLeft size={12} />
-              Back to Auditor
+              Back to PDF &amp; Lit Review
             </button>
           </div>
         </div>
@@ -159,13 +159,13 @@ const HistoryExplorer = ({ user, onLogout }) => {
                 <Clock size={40} className="text-slate-300 mx-auto mb-4" />
                 <h3 className="text-lg font-bold text-slate-600 mb-2">No Sessions Yet</h3>
                 <p className="text-xs text-slate-400 font-medium max-w-xs mx-auto leading-relaxed">
-                  Start an audit session from the Research Auditor to see your history here.
+                  Start a review in PDF &amp; Lit Review to see your recent sessions here.
                 </p>
                 <button
                   onClick={() => navigate('/auditor')}
                   className="mt-6 px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
                 >
-                  Start Auditing
+                  Open PDF &amp; Lit Review
                 </button>
               </div>
             ) : (

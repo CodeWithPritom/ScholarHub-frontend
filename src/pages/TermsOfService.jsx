@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../Footer';
+import SEOHead from '../components/SEOHead';
 
 const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
   const navigate = useNavigate();
@@ -18,6 +19,11 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#171717] font-sans selection:bg-blue-500/30 relative flex flex-col">
+      <SEOHead
+        title="Terms of Service | ScholarHub AI"
+        description="Official Terms of Service for ScholarHub AI covering literature search, AI research assistance, team labs, and subscription billing."
+        canonicalPath="/terms"
+      />
       <Navbar user={user} profile={profile} transparent={false} liveUsersCount={liveUsersCount} onLogout={onLogout} />
 
       {/* Hero Header */}

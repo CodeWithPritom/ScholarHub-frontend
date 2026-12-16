@@ -5,11 +5,23 @@ import {
   Search, BookOpen, AlertCircle, Bookmark, Check, Loader2, Library,
   FolderPlus, Calendar, Users, Copy, Database, ChevronUp,
   Filter, RefreshCcw, LayoutGrid, Quote, X, List, SlidersHorizontal, FileSpreadsheet,
-  CheckCircle, Globe, Cpu, FileText, Sparkles, CheckCircle2, Square, Lightbulb, Zap, ShieldCheck, Activity
+  CheckCircle, Globe, Cpu, FileText, Sparkles, CheckCircle2, Square, Lightbulb, Zap, ShieldCheck, Activity,
+  ArrowUpRight, Image as ImageIcon
 } from 'lucide-react';
 
 import { supabase } from '../supabaseClient';
-import { generateCitation } from '../utils/citationUtils';
+import { generateCitationPlain, getPreferredCitationStyle, getCitationStyleLabel } from '../utils/citationUtils';
+import {
+  isSafeHttpUrl,
+  normalizeSourceEntries,
+  getAssetFlags,
+  getPrimaryIdentifier,
+  getDisplayJournal,
+  getUniquePaperKey,
+  getBookmarkPmid,
+  normalizeQuartile,
+  getQuartileBadgeClasses
+} from '../utils/urlSafety';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
@@ -46,11 +58,19 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
 
   const title = article?.title || 'No Title Available';
   const pmid = article?.pmid || 'N/A';
+  const bookmarkPmid = getBookmarkPmid(article);
   const abstract = article?.abstract || 'No abstract text available for this study.';
-  const journal = article?.journal || 'Unknown Journal';
+  const journal = getDisplayJournal(article);
+  const citationCountNum = Number(article?.citationCount ?? article?.citation_count ?? 0);
   const date = article?.date || 'Undated';
   const authors = article?.authors || 'Authors not listed';
   const keywords = article?.keywords || [];
+  const [showAllSources, setShowAllSources] = useState(false);
+
+  const idInfo = getPrimaryIdentifier(article);
+  const sources = normalizeSourceEntries(article);
+  const assets = getAssetFlags(article);
+  const quartile = normalizeQuartile(article);
 
   const limit = 200;
   const isLimitReached = bookmarkCount >= limit;
@@ -59,7 +79,7 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
     if (onPaperClick) {
       onPaperClick(article);
     } else {
-      navigate(`/paper/${encodeURIComponent(pmid)}`, { state: { article } });
+      navigate(`/paper/${encodeURIComponent(bookmarkPmid)}`, { state: { article } });
     }
   };
 
@@ -72,10 +92,12 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
   const [citationCopied, setCitationCopied] = useState(false);
   const handleCopyCitation = async (e) => {
     e.stopPropagation();
-    const citation = generateCitation(article, 'apa');
+    const prefStyle = getPreferredCitationStyle();
+    const citation = generateCitationPlain(article, prefStyle);
     try {
       await navigator.clipboard.writeText(citation);
       setCitationCopied(true);
+      showToast(`${getCitationStyleLabel(prefStyle)} citation copied!`);
       setTimeout(() => setCitationCopied(false), 2000);
     } catch (err) {
       console.error('Failed to copy citation:', err);
@@ -120,7 +142,7 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
 
     try {
       const { data: existing } = await supabase
-        .from('bookmarks').select('id').eq('user_id', user.id).eq('pmid', pmid).maybeSingle();
+        .from('bookmarks').select('id').eq('user_id', user.id).eq('pmid', bookmarkPmid).maybeSingle();
 
       if (existing) {
         setBookmarkStatus('exists');
@@ -131,13 +153,21 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
 
       let finalSource = article.source;
       if (!finalSource) {
-        if (pmid.startsWith('W') || pmid.startsWith('10.')) finalSource = 'scholar';
-        else if (journal.toLowerCase().includes('arxiv') || String(pmid).includes('.')) finalSource = 'arxiv';
+        if (bookmarkPmid.startsWith('W') || bookmarkPmid.startsWith('10.')) finalSource = 'scholar';
+        else if (journal.toLowerCase().includes('arxiv') || String(bookmarkPmid).includes('.')) finalSource = 'arxiv';
         else finalSource = 'ncbi';
       }
 
-      const finalUrl = article.redirection_url || article.url || getExternalUrl(pmid, finalSource);
-      const insertData = { user_id: user.id, pmid, title, journal, source: finalSource, url: finalUrl, full_metadata: article };
+      const finalUrl = article.redirection_url || article.url || getExternalUrl(bookmarkPmid, finalSource);
+      const insertData = {
+        user_id: user.id,
+        pmid: bookmarkPmid,
+        title,
+        journal: journal || '',
+        source: finalSource,
+        url: finalUrl,
+        full_metadata: article
+      };
       if (albumId) insertData.album_id = albumId;
       const { error } = await supabase.from('bookmarks').insert(insertData);
       if (error) throw error;
@@ -187,10 +217,12 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] text-[10px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-widest">
-                <BookOpen size={14} />
-                {journal}
-              </span>
+              {journal && (
+                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] text-[10px] font-black bg-blue-50 text-blue-600 border border-blue-100 uppercase tracking-widest">
+                  <BookOpen size={14} />
+                  {journal}
+                </span>
+              )}
               {(article.is_exact_doi_match || article.full_metadata?.is_exact_doi_match) && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-[10px] font-black bg-indigo-600 text-white border border-indigo-700 uppercase tracking-widest shadow-sm">
                   <CheckCircle2 size={12} className="text-emerald-300" />
@@ -209,13 +241,9 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
                   Verified Metadata
                 </span>
               )}
-              {article.journal_quartile && (
-                <span className={`inline-flex items-center justify-center h-7 w-10 shrink-0 rounded-[12px] text-[10px] font-black uppercase tracking-widest border ${article.journal_quartile === 'Q1' ? 'bg-emerald-50 text-emerald-600 border-emerald-200 shadow-sm shadow-emerald-100' :
-                    article.journal_quartile === 'Q2' ? 'bg-indigo-50 text-indigo-600 border-indigo-200 shadow-sm shadow-indigo-100' :
-                      article.journal_quartile === 'Q3' ? 'bg-amber-50 text-amber-600 border-amber-200 shadow-sm shadow-amber-100' :
-                        'bg-slate-50 text-slate-700 border-slate-200 shadow-sm shadow-slate-100'
-                  }`}>
-                  {article.journal_quartile}
+              {quartile && (
+                <span className={`inline-flex items-center justify-center h-7 w-10 shrink-0 rounded-[12px] text-[10px] font-black uppercase tracking-widest border shadow-2xs ${getQuartileBadgeClasses(quartile)}`}>
+                  {quartile}
                 </span>
               )}
               {(article.is_retracted || article.integrity?.is_retracted) && (
@@ -228,10 +256,10 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
                 </span>
               )}
             </div>
-            {article.citationCount !== undefined && article.citationCount !== null && (
+            {citationCountNum > 0 && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-[10px] font-black bg-amber-50 text-amber-600 border border-amber-100 uppercase tracking-widest">
                 <Quote size={12} />
-                {article.citationCount} Citations
+                {citationCountNum.toLocaleString()} Citations
               </span>
             )}
             {article.influentialCitationCount !== undefined && article.influentialCitationCount !== null && article.influentialCitationCount > 0 && (
@@ -351,7 +379,7 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
           <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-white to-transparent"></div>
         </div>
 
-        <div className="mt-6 flex items-center justify-start">
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           <button
             onClick={handleCopyCitation}
             className={`relative flex items-center gap-2 px-3 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-widest transition-all ${citationCopied
@@ -362,24 +390,113 @@ const ArticleCard = ({ article, user, userTier, bookmarkCount, onAuthRequired, o
             {citationCopied ? <Check size={12} /> : <Copy size={12} />}
             {citationCopied ? 'Copied!' : 'Copy Citation'}
           </button>
+
+          {assets.hasPdf && (
+            <a
+              href={assets.pdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors"
+            >
+              <FileText size={11} /> PDF Available <ArrowUpRight size={10} />
+            </a>
+          )}
+
+          {assets.hasFullText && (
+            assets.fullTextUrl ? (
+              <a
+                href={assets.fullTextUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+              >
+                <BookOpen size={11} /> Full Text <ArrowUpRight size={10} />
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <BookOpen size={11} /> Full Text
+              </span>
+            )
+          )}
+
+          {assets.hasFigures && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); handleOpenDetail(); }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors cursor-pointer"
+            >
+              <ImageIcon size={11} /> Figures ({assets.figureCount})
+            </button>
+          )}
+
+          {assets.hasDataset && (
+            assets.datasets[0]?.url ? (
+              <a
+                href={assets.datasets[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100 transition-colors"
+              >
+                <Database size={11} /> Dataset{assets.datasets.length > 1 ? ` (${assets.datasets.length})` : ''} <ArrowUpRight size={10} />
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[12px] text-[10px] font-black uppercase tracking-wider bg-violet-50 text-violet-700 border border-violet-200">
+                <Database size={11} /> Dataset
+              </span>
+            )
+          )}
         </div>
+
+        {/* Multi-Source Provenance Bar */}
+        {sources.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-1">
+              {sources.length > 1 ? `Found across ${sources.length} sources:` : 'Source:'}
+            </span>
+            {(showAllSources ? sources : sources.slice(0, 3)).map((src, sIdx) => {
+              const suffix = src.key === 'unpaywall' && src.has_pdf ? ' PDF' : (src.has_dataset ? ' Dataset' : '');
+              return isSafeHttpUrl(src.url) ? (
+                <a
+                  key={sIdx}
+                  href={src.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[10px] font-bold transition-colors"
+                >
+                  <span>{src.name}{suffix}</span>
+                  <ArrowUpRight size={10} />
+                </a>
+              ) : (
+                <span
+                  key={sIdx}
+                  className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-50 text-slate-600 border border-slate-200 text-[10px] font-bold"
+                >
+                  {src.name}{suffix}
+                </span>
+              );
+            })}
+            {sources.length > 3 && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShowAllSources((prev) => !prev); }}
+                className="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-black transition-colors cursor-pointer"
+              >
+                {showAllSources ? 'Show less' : `+${sources.length - 3} more`}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="px-8 py-5 bg-slate-50/30 border-t border-slate-50 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-[10px] font-black text-slate-600 flex items-center gap-2 uppercase tracking-[0.2em]">
-            <Database size={12} />
-            PMID: {pmid}
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-[10px] font-black text-slate-600 flex items-center gap-2 uppercase tracking-[0.2em] truncate">
+            <Database size={12} className="shrink-0" />
+            {idInfo.label}: {idInfo.value}
           </span>
-          {article.figures && article.figures.length > 0 && (
-            <button
-              onClick={(e) => { e.stopPropagation(); handleOpenDetail(); }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[12px] text-[10px] font-black bg-blue-50 text-blue-600 border border-blue-200 hover:bg-blue-100 transition-colors uppercase tracking-widest cursor-pointer shadow-2xs"
-            >
-              <Sparkles size={11} className="text-blue-500" />
-              <span>View Research Gallery ({article.figures.length})</span>
-            </button>
-          )}
         </div>
         <div className="w-8 h-8 rounded-[12px] bg-white border border-slate-200 flex items-center justify-center text-slate-600 group-hover:text-blue-600 group-hover:border-blue-200 transition-all">
           <ChevronUp size={14} className="rotate-90" />
@@ -400,9 +517,15 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
 
   const title = article?.title || 'No Title Available';
   const pmid = article?.pmid || 'N/A';
-  const journal = article?.journal || 'Unknown Journal';
+  const bookmarkPmid = getBookmarkPmid(article);
+  const journal = getDisplayJournal(article);
+  const rowCitationCount = Number(article?.citationCount ?? article?.citation_count ?? 0);
   const date = article?.date || 'Undated';
   const authors = article?.authors || 'Authors not listed';
+  const rowIdInfo = getPrimaryIdentifier(article);
+  const rowSources = normalizeSourceEntries(article);
+  const rowAssets = getAssetFlags(article);
+  const rowQuartile = normalizeQuartile(article);
 
   const limit = 200;
   const isLimitReached = bookmarkCount >= limit;
@@ -411,7 +534,7 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
     if (onPaperClick) {
       onPaperClick(article);
     } else {
-      navigate(`/paper/${encodeURIComponent(pmid)}`, { state: { article } });
+      navigate(`/paper/${encodeURIComponent(bookmarkPmid)}`, { state: { article } });
     }
   };
 
@@ -423,11 +546,12 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
 
   const handleCopyCitation = async (e) => {
     e.stopPropagation();
-    const citation = generateCitation(article, 'apa');
+    const prefStyle = getPreferredCitationStyle();
+    const citation = generateCitationPlain(article, prefStyle);
     try {
       await navigator.clipboard.writeText(citation);
       setCitationCopied(true);
-      showToast('Citation copied to clipboard!');
+      showToast(`${getCitationStyleLabel(prefStyle)} citation copied!`);
       setTimeout(() => setCitationCopied(false), 2000);
     } catch (err) {
       console.error('Failed to copy citation:', err);
@@ -472,7 +596,7 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
 
     try {
       const { data: existing } = await supabase
-        .from('bookmarks').select('id').eq('user_id', user.id).eq('pmid', pmid).maybeSingle();
+        .from('bookmarks').select('id').eq('user_id', user.id).eq('pmid', bookmarkPmid).maybeSingle();
 
       if (existing) {
         setBookmarkStatus('exists');
@@ -483,13 +607,21 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
 
       let finalSource = article.source;
       if (!finalSource) {
-        if (pmid.startsWith('W') || pmid.startsWith('10.')) finalSource = 'scholar';
-        else if (journal.toLowerCase().includes('arxiv') || String(pmid).includes('.')) finalSource = 'arxiv';
+        if (bookmarkPmid.startsWith('W') || bookmarkPmid.startsWith('10.')) finalSource = 'scholar';
+        else if (journal.toLowerCase().includes('arxiv') || String(bookmarkPmid).includes('.')) finalSource = 'arxiv';
         else finalSource = 'ncbi';
       }
 
-      const finalUrl = article.redirection_url || article.url || getExternalUrl(pmid, finalSource);
-      const insertData = { user_id: user.id, pmid, title, journal, source: finalSource, url: finalUrl, full_metadata: article };
+      const finalUrl = article.redirection_url || article.url || getExternalUrl(bookmarkPmid, finalSource);
+      const insertData = {
+        user_id: user.id,
+        pmid: bookmarkPmid,
+        title,
+        journal: journal || '',
+        source: finalSource,
+        url: finalUrl,
+        full_metadata: article
+      };
       if (albumId) insertData.album_id = albumId;
       const { error } = await supabase.from('bookmarks').insert(insertData);
       if (error) throw error;
@@ -543,22 +675,20 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
             {title}
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-600 text-[9px] font-black uppercase tracking-widest border border-blue-100/50">
-              {journal}
-            </span>
+            {journal && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-600 text-[9px] font-black uppercase tracking-widest border border-blue-100/50">
+                {journal}
+              </span>
+            )}
             {(article.verified_metadata || article.full_metadata?.verified_metadata || (article.sources && article.sources.length > 1) || (article.full_metadata?.sources && article.full_metadata.sources.length > 1)) && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black uppercase tracking-widest">
                 <CheckCircle size={10} className="text-indigo-500" />
                 Verified
               </span>
             )}
-            {article.journal_quartile && (
-              <span className={`inline-flex items-center justify-center px-1.5 py-0.5 min-w-[2rem] shrink-0 rounded text-[9px] font-black uppercase tracking-widest border ${article.journal_quartile === 'Q1' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
-                  article.journal_quartile === 'Q2' ? 'bg-indigo-50 text-indigo-600 border-indigo-100' :
-                    article.journal_quartile === 'Q3' ? 'bg-amber-50 text-amber-600 border-amber-100' :
-                      'bg-slate-50 text-slate-700 border-slate-100'
-                }`}>
-                {article.journal_quartile}
+            {rowQuartile && (
+              <span className={`inline-flex items-center justify-center px-1.5 py-0.5 min-w-[2rem] shrink-0 rounded text-[9px] font-black uppercase tracking-widest border ${getQuartileBadgeClasses(rowQuartile)}`}>
+                {rowQuartile}
               </span>
             )}
             {(article.is_retracted || article.integrity?.is_retracted) && (
@@ -570,16 +700,36 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
                 RETRACTED
               </span>
             )}
-            {article.citationCount !== undefined && article.citationCount !== null && (
+            {rowCitationCount > 0 && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 text-[9px] font-black uppercase tracking-widest border border-amber-100">
                 <Quote size={10} />
-                {article.citationCount} Citations
+                {rowCitationCount.toLocaleString()} Citations
               </span>
             )}
             {article.influentialCitationCount !== undefined && article.influentialCitationCount !== null && article.influentialCitationCount > 0 && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[9px] font-black uppercase tracking-widest border border-rose-100">
                 <AlertCircle size={10} className="text-rose-500" />
                 {article.influentialCitationCount} Influential
+              </span>
+            )}
+            {rowSources.length > 1 && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-black uppercase tracking-widest">
+                {rowSources.length} Sources
+              </span>
+            )}
+            {rowAssets.hasPdf && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black uppercase tracking-widest">
+                PDF
+              </span>
+            )}
+            {rowAssets.hasFullText && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase tracking-widest">
+                Full Text
+              </span>
+            )}
+            {rowAssets.hasDataset && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-black uppercase tracking-widest">
+                Dataset
               </span>
             )}
           </div>
@@ -600,10 +750,10 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
         </span>
       </td>
 
-      {/* Column 4: PMID / Database ID */}
+      {/* Column 4: Primary Database Identifier */}
       <td className="px-6 py-4 whitespace-nowrap">
         <span className="text-xs font-black text-slate-600 tracking-widest uppercase">
-          {pmid}
+          {rowIdInfo.label}: {rowIdInfo.value}
         </span>
       </td>
 
@@ -713,7 +863,8 @@ const TableRow = ({ article, user, userTier, bookmarkCount, onAuthRequired, onBo
 const ArticleGrid = ({
   articles, hasSearched, clearFilters, user, userTier, bookmarkCount,
   fetchBookmarkCount, setShowAuthModal, loading, error, searchPubMed, portal, cancelSearch, onPaperClick,
-  selectedPapers = [], onToggleSelect, onToggleSelectAll, isSyncing = false, onRetryDeviceSync
+  selectedPapers = [], onToggleSelect, onToggleSelectAll, isSyncing = false, onRetryDeviceSync,
+  searchMeta = null, sortBy = 'relevance', onSortChange
 }) => {
   const [loadingStage, setLoadingStage] = useState(0);
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
@@ -812,7 +963,7 @@ const ArticleGrid = ({
     }
   ];
 
-  const [selectedQuartileIndex, setSelectedQuartileIndex] = useState(0); // 0 = All, 1 = Q4, 2 = Q3, 3 = Q2, 4 = Q1
+  const [selectedQuartiles, setSelectedQuartiles] = useState([]); // [] = All; else array e.g. ['Q1', 'Q2']
   const [showFilterPopover, setShowFilterPopover] = useState(false);
   const filterPopoverRef = useRef(null);
 
@@ -826,19 +977,26 @@ const ArticleGrid = ({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  const steps = ['All', 'Q4', 'Q3', 'Q2', 'Q1'];
+  const quartileOptions = ['Q1', 'Q2', 'Q3', 'Q4'];
+  const quartileCounts = quartileOptions.reduce((acc, q) => {
+    acc[q] = articles.filter(a => normalizeQuartile(a) === q).length;
+    return acc;
+  }, {});
+
+  const toggleQuartileFilter = (q) => {
+    setSelectedQuartiles(prev =>
+      prev.includes(q) ? prev.filter(item => item !== q) : [...prev, q]
+    );
+  };
 
   const visibleArticles = articles.filter(article => {
-    if (selectedQuartileIndex === 0) return true;
-    const quartile = article.journal_quartile;
-    if (!quartile) return false;
-    const qNum = parseInt(quartile.replace('Q', ''));
-    const limitNum = 5 - selectedQuartileIndex;
-    return qNum <= limitNum;
+    if (!selectedQuartiles || selectedQuartiles.length === 0) return true;
+    const q = normalizeQuartile(article);
+    return Boolean(q && selectedQuartiles.includes(q));
   });
 
   const isAllSelected = visibleArticles.length > 0 && visibleArticles.every(art =>
-    selectedPapers.some(p => p.pmid === art.pmid)
+    selectedPapers.some(p => getUniquePaperKey(p) === getUniquePaperKey(art))
   );
 
   return (
@@ -1012,9 +1170,9 @@ const ArticleGrid = ({
               : "We couldn't find exact matches for your search query. Try one of our recommended high-yield research topics below:"}
           </p>
 
-          {articles && articles.length > 0 && selectedQuartileIndex !== 0 ? (
+          {articles && articles.length > 0 && selectedQuartiles.length > 0 ? (
             <button
-              onClick={() => { setSelectedQuartileIndex(0); if (clearFilters) clearFilters(); }}
+              onClick={() => { setSelectedQuartiles([]); if (clearFilters) clearFilters(); }}
               className="px-6 py-3.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase tracking-widest rounded-[12px] transition-all shadow-md shadow-blue-200 cursor-pointer"
             >
               Reset Quality Filter ({articles.length} Papers Available)
@@ -1048,7 +1206,7 @@ const ArticleGrid = ({
           {/* Layout View Toggle Selector */}
           <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white border border-slate-100 px-6 py-3.5 rounded-[12px] shadow-[0_1px_3px_rgba(0,0,0,0.02)] relative w-full max-w-full">
             {/* Left Side: Select All & Count */}
-            <div className="flex items-center gap-5 w-full sm:w-auto justify-between sm:justify-start">
+            <div className="flex flex-wrap items-center gap-4 w-full sm:w-auto justify-between sm:justify-start">
               {onToggleSelectAll && (
                 <label className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-700 cursor-pointer select-none">
                   <input
@@ -1061,22 +1219,37 @@ const ArticleGrid = ({
                 </label>
               )}
               <span className="text-[10px] font-black uppercase tracking-widest text-slate-600">
-                Found {visibleArticles.length} academic papers
+                {searchMeta?.totalMatched > visibleArticles.length
+                  ? `Showing Top ${visibleArticles.length} of ${searchMeta.totalMatched} Matched Papers`
+                  : `Showing ${visibleArticles.length} Matched Papers`}
               </span>
             </div>
 
-            {/* Middle: Filter Popover & Export Session */}
-            <div className="flex items-center justify-center gap-3 w-full sm:w-auto relative" ref={filterPopoverRef}>
+            {/* Middle: Sort Selector, Filter Popover & Export Session */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5 w-full sm:w-auto relative" ref={filterPopoverRef}>
+              {onSortChange && (
+                <select
+                  aria-label="Sort papers"
+                  value={sortBy || 'relevance'}
+                  onChange={(e) => onSortChange(e.target.value)}
+                  className="px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-[12px] text-[10px] font-black uppercase tracking-wider text-slate-700 outline-none focus:border-blue-400 cursor-pointer"
+                >
+                  <option value="relevance">Sort: Best Match &amp; Quality</option>
+                  <option value="citations">Sort: Most Cited</option>
+                  <option value="date">Sort: Newest</option>
+                  <option value="open_access">Sort: Open Access First</option>
+                </select>
+              )}
               <button
                 onClick={() => setShowFilterPopover(!showFilterPopover)}
                 className={`flex items-center gap-2 px-4 py-3 rounded-[12px] text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${
-                  selectedQuartileIndex !== 0
+                  selectedQuartiles.length > 0
                     ? 'bg-slate-900 text-white shadow-md border border-slate-900'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
                 <SlidersHorizontal size={12} />
-                Filter {selectedQuartileIndex !== 0 && `(${steps[selectedQuartileIndex]})`}
+                Filter {selectedQuartiles.length > 0 && `(${selectedQuartiles.join(', ')})`}
               </button>
 
               <button
@@ -1094,44 +1267,60 @@ const ArticleGrid = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute bottom-12 sm:bottom-auto sm:top-12 left-1/2 -translate-x-1/2 z-[100] w-72 bg-white border border-slate-200 rounded-[12px] shadow-sm p-6"
+                    className="absolute bottom-12 sm:bottom-auto sm:top-12 left-1/2 -translate-x-1/2 z-[100] w-80 bg-white border border-slate-200 rounded-[12px] shadow-lg p-5"
                   >
                     <div className="space-y-3.5">
                       <div className="flex justify-between items-center">
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-800">
-                          Journal Quality
+                          Journal Quality (SJR Quartile)
                         </span>
-                        {selectedQuartileIndex !== 0 && (
+                        {selectedQuartiles.length > 0 && (
                           <button
-                            onClick={() => setSelectedQuartileIndex(0)}
-                            className="text-[9px] font-bold uppercase tracking-wider text-slate-600 hover:text-slate-700 transition-colors cursor-pointer"
+                            type="button"
+                            onClick={() => setSelectedQuartiles([])}
+                            className="text-[9px] font-bold uppercase tracking-wider text-blue-600 hover:text-blue-700 transition-colors cursor-pointer"
                           >
                             Reset
                           </button>
                         )}
                       </div>
                       
-                      <div className="bg-slate-50 border border-slate-100 p-1 rounded-[12px] flex gap-1 w-full">
-                        {steps.map((step, idx) => (
-                          <button
-                            key={step}
-                            type="button"
-                            onClick={() => setSelectedQuartileIndex(idx)}
-                            className={`flex-1 py-3 rounded-[12px] text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer ${
-                              idx === selectedQuartileIndex
-                                ? 'bg-slate-900 text-white shadow-sm'
-                                : 'text-slate-600 hover:text-slate-650'
-                            }`}
-                          >
-                            {step}
-                          </button>
-                        ))}
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedQuartiles([])}
+                          className={`px-2.5 py-2 rounded-[10px] text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                            selectedQuartiles.length === 0
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          All ({articles.length})
+                        </button>
+                        {quartileOptions.map((q) => {
+                          const active = selectedQuartiles.includes(q);
+                          const cnt = quartileCounts[q] || 0;
+                          return (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => toggleQuartileFilter(q)}
+                              className={`px-2.5 py-2 rounded-[10px] text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                  : `${getQuartileBadgeClasses(q)} hover:opacity-90`
+                              }`}
+                            >
+                              {q} ({cnt})
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      <p className="text-[9.5px] text-slate-600 font-semibold leading-normal">
-                        {selectedQuartileIndex === 0
-                          ? 'Showing all papers regardless of quartile.'
-                          : `Showing papers ranked ${steps[selectedQuartileIndex]} or higher.`}
+                      <p className="text-[10px] text-slate-600 font-medium leading-normal">
+                        {selectedQuartiles.length === 0
+                          ? 'Showing all papers across Q1–Q4 and preprints.'
+                          : `Showing ${visibleArticles.length} paper(s) matching ${selectedQuartiles.join(', ')}.`}
                       </p>
                     </div>
                   </motion.div>
@@ -1170,7 +1359,7 @@ const ArticleGrid = ({
             >
               {visibleArticles.map((article, idx) => (
                 <ArticleCard
-                  key={`${article.pmid}-${idx}`}
+                  key={`${getUniquePaperKey(article) || article.pmid}-${idx}`}
                   article={article}
                   user={user}
                   userTier={userTier}
@@ -1178,7 +1367,7 @@ const ArticleGrid = ({
                   onBookmarkSaved={fetchBookmarkCount}
                   onAuthRequired={() => setShowAuthModal(true)}
                   onPaperClick={onPaperClick}
-                  isSelected={selectedPapers.some(p => p.pmid === article.pmid)}
+                  isSelected={selectedPapers.some(p => getUniquePaperKey(p) === getUniquePaperKey(article))}
                   onToggleSelect={onToggleSelect}
                 />
               ))}
@@ -1203,7 +1392,7 @@ const ArticleGrid = ({
                 <tbody className="divide-y divide-slate-100/60">
                   {visibleArticles.map((article, idx) => (
                     <TableRow
-                      key={`${article.pmid}-${idx}`}
+                      key={`${getUniquePaperKey(article) || article.pmid}-${idx}`}
                       article={article}
                       user={user}
                       userTier={userTier}
@@ -1211,7 +1400,7 @@ const ArticleGrid = ({
                       onBookmarkSaved={fetchBookmarkCount}
                       onAuthRequired={() => setShowAuthModal(true)}
                       onPaperClick={onPaperClick}
-                      isSelected={selectedPapers.some(p => p.pmid === article.pmid)}
+                      isSelected={selectedPapers.some(p => getUniquePaperKey(p) === getUniquePaperKey(article))}
                       onToggleSelect={onToggleSelect}
                     />
                   ))}

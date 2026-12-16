@@ -4,10 +4,11 @@ const CATEGORIES = [
   { id: 'all', label: 'All News' },
   { id: 'breakthrough', label: 'Breakthroughs' },
   { id: 'clinical', label: 'Clinical & Health' },
-  { id: 'technology', label: 'Tech & AI' },
-  { id: 'environment', label: 'Environment' },
-  { id: 'space', label: 'Space & Physics' },
-  { id: 'policy', label: 'Policy & Society' }
+  { id: 'technology', label: 'AI & Tech' },
+  { id: 'environment', label: 'Climate & Earth' },
+  { id: 'business_econ', label: 'Business & Econ' },
+  { id: 'policy', label: 'Law & Policy' },
+  { id: 'social_humanities', label: 'Society & Humanities' }
 ];
 
 const CategoryFilter = ({ activeCategory = 'all', onChange }) => {

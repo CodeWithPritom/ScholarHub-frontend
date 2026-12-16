@@ -10,7 +10,9 @@
  * and runs silently in the background without interrupting the user experience.
  */
 
+import { toast } from 'sonner';
 import { supabase } from '../supabaseClient';
+import { BASE_URL } from './api';
 
 /** localStorage key for device ID — must match Auth.jsx and ResearchPage.jsx */
 const DEVICE_ID_KEY = 'scholarhub_device_id';
@@ -56,95 +58,72 @@ function getDeviceName() {
 }
 
 /**
- * Ensures the current device is registered in `user_devices` for the given user.
- * 
- * Flow:
- *   1. Get/create deviceId from localStorage
- *   2. Query user_devices for this userId + deviceId
- *   3. If NOT registered:
- *      a. Check total device count for this user
- *      b. If count < 2 → silently insert the device
- *      c. If count >= 2 → show a non-blocking warning (console + optional callback)
- * 
- * This function is idempotent and safe to call multiple times.
- * 
+ * Ensures the current device is registered via server-side Tiered Multi-Session enforcement
+ * (Free: 2, Starter: 3, Pro/Lab Pro: 4) with smooth oldest-device eviction and SESSION_EVICTED detection.
+ *
  * @param {string} userId - The authenticated user's UUID
- * @param {function} [onDeviceLimitReached] - Optional callback when device limit is hit
- * @returns {Promise<{synced: boolean, deviceId: string, limitReached?: boolean}>}
+ * @param {{ freshLogin?: boolean }} [options]
+ * @returns {Promise<{synced: boolean, deviceId: string, tier?: string, maxDevices?: number, evictedOldest?: boolean, evicted?: boolean}>}
  */
-export async function ensureDeviceIsRegistered(userId, onDeviceLimitReached) {
+export async function ensureDeviceIsRegistered(userId, options = {}) {
   if (!userId) return { synced: false, deviceId: null };
 
   // Prevent re-entrant calls (e.g., rapid auth state changes)
-  if (_syncInProgress) return { synced: false, deviceId: getOrCreateDeviceId() };
+  if (_syncInProgress && !options?.freshLogin) {
+    return { synced: false, deviceId: getOrCreateDeviceId() };
+  }
   _syncInProgress = true;
 
   const deviceId = getOrCreateDeviceId();
 
   try {
-    // Step 1: Check if this exact device is already registered
-    const { data: existingDevice, error: checkError } = await supabase
-      .from('user_devices')
-      .select('device_id')
-      .eq('user_id', userId)
-      .eq('device_id', deviceId)
-      .maybeSingle();
-
-    if (checkError) {
-      console.warn('[DeviceSync] Error checking device registration:', checkError.message);
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token;
+    if (!token) {
       return { synced: false, deviceId };
     }
 
-    // Already registered — nothing to do
-    if (existingDevice) {
-      return { synced: true, deviceId };
+    const res = await fetch(`${BASE_URL}/api/auth/device/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        device_id: deviceId,
+        device_name: getDeviceName(),
+        fresh_login: Boolean(options?.freshLogin),
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (res.status === 401 && (data?.detail?.code === 'SESSION_EVICTED' || data?.code === 'SESSION_EVICTED')) {
+      toast.info('You were signed out because your account was opened on another device.');
+      await supabase.auth.signOut().catch(() => {});
+      return { synced: false, evicted: true, deviceId };
     }
 
-    // Step 2: Device not registered — check total count for this user
-    const { data: allDevices, error: countError } = await supabase
-      .from('user_devices')
-      .select('device_id')
-      .eq('user_id', userId);
-
-    if (countError) {
-      console.warn('[DeviceSync] Error counting user devices:', countError.message);
+    if (!res.ok) {
+      console.warn('[DeviceSync] Server device sync notice:', data?.detail || res.status);
       return { synced: false, deviceId };
     }
 
-    const deviceCount = allDevices?.length || 0;
-
-    // Step 3a: Under the limit — register this device silently
-    if (deviceCount < 2) {
-      const { error: insertError } = await supabase
-        .from('user_devices')
-        .upsert({
-          user_id: userId,
-          device_id: deviceId,
-          device_name: getDeviceName()
-        }, { onConflict: 'user_id,device_id' });
-
-      if (insertError) {
-        // Handle potential race condition
-        if (insertError.code === '23505') {
-          return { synced: true, deviceId };
-        }
-        console.warn('[DeviceSync] Error registering device:', insertError.message);
-        return { synced: false, deviceId };
-      }
-
-      console.log('[DeviceSync] ✓ Device registered silently:', deviceId.substring(0, 8) + '...');
-      return { synced: true, deviceId };
+    if (data?.evicted_oldest) {
+      toast.info(
+        `Signed in on this device. Your oldest inactive session was signed out (${data?.max_devices || 2}-device limit).`
+      );
     }
 
-    // Step 3b: Limit reached — notify but don't block
-    console.warn('[DeviceSync] Device limit reached (2/2). New device not registered.');
-    if (typeof onDeviceLimitReached === 'function') {
-      onDeviceLimitReached();
-    }
-    return { synced: false, deviceId, limitReached: true };
-
+    return {
+      synced: Boolean(data?.synced),
+      deviceId,
+      tier: data?.tier,
+      maxDevices: data?.max_devices,
+      evictedOldest: Boolean(data?.evicted_oldest),
+    };
   } catch (err) {
-    console.error('[DeviceSync] Unexpected error during device sync:', err);
+    console.warn('[DeviceSync] Network fallback during device sync:', err?.message || err);
     return { synced: false, deviceId };
   } finally {
     _syncInProgress = false;

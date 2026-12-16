@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import DOMPurify from 'dompurify'
 import { toast } from 'sonner'
 import {
-  Mail, Send, Eye, CheckCircle2, AlertCircle, Users, Zap, ShieldCheck,
-  RefreshCw, Smartphone, Monitor, Layers, Clock, Check, X, FileText,
-  Sparkles, ExternalLink, ArrowRight, Loader2, Play
+  Mail, Send, Eye, Users, Zap,
+  RefreshCw, Smartphone, Monitor, Clock, FileText,
+  Sparkles, Loader2, Play
 } from 'lucide-react'
 
 export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
@@ -18,6 +19,9 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
 
   // Telemetry & Preview State
   const [audienceCount, setAudienceCount] = useState(0)
+  const [disciplineFilter, setDisciplineFilter] = useState('')
+  const [dailyCap, setDailyCap] = useState(70)
+  const [dailyRemaining, setDailyRemaining] = useState(70)
   const [loadingCount, setLoadingCount] = useState(false)
   const [previewHtml, setPreviewHtml] = useState('')
   const [loadingPreview, setLoadingPreview] = useState(false)
@@ -31,31 +35,43 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
 
   // Past Campaigns History
   const [campaigns, setCampaigns] = useState([])
-  const [loadingCampaigns, setLoadingCampaigns] = useState(true)
 
-  // Fetch Audience Count
-  const fetchAudienceCount = useCallback(async (aud) => {
-    if (aud === 'custom') {
-      const list = customEmails.split(/[,;\n\r]+/).filter(e => e.trim().includes('@'))
-      setAudienceCount(list.length)
-      return
-    }
+  // Fetch Audience Count & Shared Daily Cap Headroom
+  const fetchAudienceCount = useCallback(async (aud, disc = disciplineFilter) => {
     setLoadingCount(true)
     try {
-      const data = await apiFetch(`/api/admin/broadcasts/audience-count?audience=${aud}`)
+      const qs = new URLSearchParams({ audience: aud || 'all' })
+      if (disc && disc.trim() && aud !== 'custom') {
+        qs.set('discipline', disc.trim())
+      }
+      const data = await apiFetch(`/api/admin/broadcasts/audience-count?${qs.toString()}`)
       if (data) {
-        setAudienceCount(data.count || 0)
+        if (typeof data.daily_cap === 'number') setDailyCap(data.daily_cap)
+        if (typeof data.daily_remaining === 'number') setDailyRemaining(data.daily_remaining)
+        if (aud === 'custom') {
+          const list = customEmails.split(/[,;\n\r]+/).filter(e => e.trim().includes('@'))
+          setAudienceCount(list.length)
+        } else {
+          setAudienceCount(data.count || 0)
+        }
       }
     } catch (err) {
       console.warn('Audience count error:', err)
+      if (aud === 'custom') {
+        const list = customEmails.split(/[,;\n\r]+/).filter(e => e.trim().includes('@'))
+        setAudienceCount(list.length)
+      }
     } finally {
       setLoadingCount(false)
     }
-  }, [apiFetch, customEmails])
+  }, [apiFetch, customEmails, disciplineFilter])
 
   useEffect(() => {
-    fetchAudienceCount(targetAudience)
-  }, [targetAudience, fetchAudienceCount])
+    const t = setTimeout(() => {
+      fetchAudienceCount(targetAudience, disciplineFilter)
+    }, 250)
+    return () => clearTimeout(t)
+  }, [targetAudience, disciplineFilter, fetchAudienceCount])
 
   // Fetch Campaign History
   const fetchCampaigns = useCallback(async () => {
@@ -66,13 +82,14 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
       }
     } catch (err) {
       console.warn('Error loading campaigns:', err)
-    } finally {
-      setLoadingCampaigns(false)
     }
   }, [apiFetch])
 
   useEffect(() => {
-    fetchCampaigns()
+    const t = setTimeout(() => {
+      fetchCampaigns()
+    }, 0)
+    return () => clearTimeout(t)
   }, [fetchCampaigns])
 
   // Update Live Preview
@@ -144,12 +161,14 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
           subject: subject.trim(),
           body: bodyText.trim(),
           target_audience: targetAudience,
+          discipline: targetAudience !== 'custom' && disciplineFilter.trim() ? disciplineFilter.trim() : null,
           badge_title: badgeTitle,
           cta_text: ctaText,
           cta_url: ctaUrl,
           custom_emails: targetAudience === 'custom' ? customEmails : null
         })
       })
+      if (typeof res?.daily_remaining === 'number') setDailyRemaining(res.daily_remaining)
       toast.success(res.message || 'Broadcast campaign successfully started!')
       setDispatchConfirmOpen(false)
       setActiveCampaign({ id: res.campaign_id, recipient_count: res.recipient_count, sent: 0, failed: 0 })
@@ -197,7 +216,14 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
             Dispatch responsive, high-deliverability announcements and updates with batch pacing and chunking.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`px-3 py-1 border rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+            dailyRemaining <= 10
+              ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}>
+            Daily Cap: {dailyRemaining} / {dailyCap} left
+          </span>
           <span className="px-3 py-1 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold flex items-center gap-1.5">
             <Sparkles size={13} className="text-indigo-600" /> Resilient SMTP / Resend Engine
           </span>
@@ -283,13 +309,33 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
                 })}
               </div>
 
+              {targetAudience !== 'custom' && (
+                <div className="mt-3">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block mb-1">
+                    Discipline / Field Filter (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={disciplineFilter}
+                    onChange={e => setDisciplineFilter(e.target.value)}
+                    placeholder="e.g. Biology, Computer Science, Medicine (leave blank for all)"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500"
+                  />
+                </div>
+              )}
+
               {/* Verified Audience Count Banner */}
-              <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-bold">Estimated Recipients:</span>
+              <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs gap-2">
+                <span className="text-slate-500 font-bold">Estimated Eligible Recipients (Opted-in):</span>
                 <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-lg border border-indigo-200">
-                  {loadingCount ? 'Counting...' : `${audienceCount.toLocaleString()} verified scholars`}
+                  {loadingCount ? 'Counting...' : `${audienceCount.toLocaleString()} scholars`}
                 </span>
               </div>
+              {audienceCount > dailyRemaining && (
+                <p className="mt-1.5 text-[11px] font-semibold text-amber-700">
+                  Note: Only {dailyRemaining} recipients can be sent today under the {dailyCap}/day deliverability safety cap.
+                </p>
+              )}
             </div>
 
             {/* Custom Email Input (if Custom selected) */}
@@ -411,10 +457,10 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
               <button
                 type="button"
                 onClick={() => setDispatchConfirmOpen(true)}
-                disabled={dispatching || !subject || !bodyText || audienceCount === 0}
+                disabled={dispatching || !subject || !bodyText || audienceCount === 0 || dailyRemaining <= 0}
                 className="w-full sm:flex-1 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <Play size={14} /> Dispatch Campaign ({audienceCount})
+                <Play size={14} /> Dispatch Campaign ({Math.min(audienceCount, dailyRemaining)})
               </button>
             </div>
           </div>
@@ -470,7 +516,7 @@ export function EmailBroadcastCenter({ apiFetch, adminEmail }) {
               ) : (
                 <div
                   className="overflow-y-auto max-h-[640px]"
-                  dangerouslySetInnerHTML={{ __html: previewHtml }}
+                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(previewHtml) }}
                 />
               )}
             </div>

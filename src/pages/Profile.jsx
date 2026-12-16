@@ -5,7 +5,8 @@ import {
   Database, Lock, Loader2, Sparkles, ChevronLeft, Check, 
   X, AlertCircle, Calendar, ShieldCheck, HelpCircle, GraduationCap,
   Globe, FileDown, Eye, Gauge, Compass, MessageCircle, RefreshCw, Clock,
-  Smartphone, Laptop, Shield, ExternalLink, Settings as SettingsIcon, Award
+  Smartphone, Laptop, Shield, ExternalLink, Settings as SettingsIcon, Award,
+  Building2, BookOpen
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { toast } from 'sonner'
@@ -25,6 +26,9 @@ const Profile = ({ user }) => {
     full_name: '', 
     academic_field: '', 
     academic_status: '',
+    institution: '',
+    orcid_id: '',
+    google_scholar_url: '',
     compute_credits: 500, 
     total_credits: 500, 
     export_count: 0, 
@@ -63,6 +67,9 @@ const Profile = ({ user }) => {
       let fullName = user.user_metadata?.full_name || user.user_metadata?.name || ''
       let academicField = user.user_metadata?.academic_field || ''
       let academicStatus = user.user_metadata?.academic_status || ''
+      let institutionVal = user.user_metadata?.institution || ''
+      let orcidVal = user.user_metadata?.orcid_id || ''
+      let scholarVal = user.user_metadata?.google_scholar_url || ''
       let currentTier = 'free'
       let computeCredits = 500
       let totalCredits = 500
@@ -73,7 +80,7 @@ const Profile = ({ user }) => {
       try {
         const { data: profile } = await supabase
           .from('profiles')
-          .select('full_name, academic_field, academic_status, user_tier, compute_credits, total_credits, export_count, last_reset_date')
+          .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, user_tier, compute_credits, total_credits, export_count, last_reset_date')
           .eq('id', user.id)
           .maybeSingle()
           
@@ -81,6 +88,9 @@ const Profile = ({ user }) => {
           if (profile.full_name) fullName = profile.full_name
           if (profile.academic_field) academicField = profile.academic_field
           if (profile.academic_status) academicStatus = profile.academic_status
+          if (profile.institution) institutionVal = profile.institution
+          if (profile.orcid_id) orcidVal = profile.orcid_id
+          if (profile.google_scholar_url) scholarVal = profile.google_scholar_url
           if (profile.user_tier) currentTier = profile.user_tier.toLowerCase()
           if (profile.compute_credits !== null && profile.compute_credits !== undefined) {
              computeCredits = profile.compute_credits
@@ -184,6 +194,9 @@ const Profile = ({ user }) => {
         full_name: fullName, 
         academic_field: academicField || '',
         academic_status: academicStatus || '',
+        institution: institutionVal || '',
+        orcid_id: orcidVal || '',
+        google_scholar_url: scholarVal || '',
         compute_credits: computeCredits,
         total_credits: totalCredits,
         export_count: exportCount,
@@ -379,15 +392,51 @@ const Profile = ({ user }) => {
                 </p>
 
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
-                  <span className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200/80 px-3 py-1 rounded-xl text-xs font-bold text-slate-700">
-                    <GraduationCap size={13} className="text-indigo-600" />
-                    {profileData.academic_status}
-                  </span>
+                  {profileData.academic_status && (
+                    <span className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200/80 px-3 py-1 rounded-xl text-xs font-bold text-slate-700">
+                      <GraduationCap size={13} className="text-indigo-600" />
+                      {profileData.academic_status}
+                    </span>
+                  )}
                   
-                  <span className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200/80 px-3 py-1 rounded-xl text-xs font-bold text-slate-700">
-                    <Compass size={13} className="text-blue-600" />
-                    {profileData.academic_field}
-                  </span>
+                  {profileData.academic_field && (
+                    <span className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200/80 px-3 py-1 rounded-xl text-xs font-bold text-slate-700">
+                      <Compass size={13} className="text-blue-600" />
+                      {profileData.academic_field}
+                    </span>
+                  )}
+
+                  {profileData.institution && (
+                    <span className="inline-flex items-center gap-1.5 bg-emerald-50/70 border border-emerald-200/80 px-3 py-1 rounded-xl text-xs font-bold text-emerald-800">
+                      <Building2 size={13} className="text-emerald-600" />
+                      {profileData.institution}
+                    </span>
+                  )}
+
+                  {profileData.orcid_id && (
+                    <a
+                      href={`https://orcid.org/${encodeURIComponent(profileData.orcid_id.replace(/^https?:\/\/orcid\.org\//i, ''))}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-violet-50 border border-violet-200/80 px-3 py-1 rounded-xl text-xs font-bold text-violet-700 hover:bg-violet-100 transition-colors"
+                    >
+                      <BookOpen size={12} />
+                      <span>ORCID</span>
+                      <ExternalLink size={11} />
+                    </a>
+                  )}
+
+                  {/^https?:\/\//i.test(profileData.google_scholar_url || '') && (
+                    <a
+                      href={profileData.google_scholar_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200/80 px-3 py-1 rounded-xl text-xs font-bold text-amber-800 hover:bg-amber-100 transition-colors"
+                    >
+                      <ExternalLink size={12} />
+                      <span>Google Scholar</span>
+                    </a>
+                  )}
 
                   <span className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/60 px-3 py-1 rounded-xl text-[11px] font-semibold text-slate-500">
                     <Calendar size={12} className="text-slate-400" />

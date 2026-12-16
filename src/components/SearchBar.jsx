@@ -9,7 +9,7 @@ const SearchBar = ({
   suggestions, loading, resultLimit, setResultLimit, isSearchBlocked, cooldownTime,
   fetchCooldown, handleSuggestionClick, showSuggestions, startDate, setStartDate,
   endDate, setEndDate, sortBy, setSortBy, clearFilters, setStarterUnlockModalOpen,
-  isRefining, handleAiRefine
+  isRefining, handleAiRefine, refinedMeta, onDismissRefinedMeta, onSelectRefinedPill
 }) => {
   const navigate = useNavigate();
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -85,10 +85,15 @@ const SearchBar = ({
               type="button"
               onClick={handleAiRefine}
               disabled={isRefining || !searchTerm.trim() || loading}
-              title="Optimize query with AI"
-              className="flex-1 md:flex-none px-4 py-3.5 md:p-3 shrink-0 text-amber-500 hover:text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-xl md:rounded-2xl transition-all shadow-sm border border-amber-100/80 disabled:opacity-50 flex items-center justify-center"
+              title="Refine natural-language query into academic keywords"
+              className="flex-1 md:flex-none px-4 py-3.5 md:px-3.5 md:py-3 shrink-0 text-amber-600 hover:text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl md:rounded-2xl transition-all shadow-sm border border-amber-200/70 disabled:opacity-50 flex items-center justify-center gap-1.5 text-xs font-black tracking-wide"
             >
-              <Sparkles size={18} className={isRefining ? "animate-pulse" : ""} />
+              {isRefining ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Sparkles size={16} />
+              )}
+              <span className="hidden sm:inline">{isRefining ? 'Refining...' : 'Refine'}</span>
             </button>
 
 
@@ -111,6 +116,73 @@ const SearchBar = ({
             </button>
           </div>
         </form>
+
+        {/* Refined Entities & Suggested Query Pills */}
+        <AnimatePresence>
+          {refinedMeta && (refinedMeta.entities?.length > 0 || refinedMeta.suggestions?.length > 0) && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="mb-3 px-4 py-3 rounded-2xl bg-amber-50/70 border border-amber-200/70 flex flex-col gap-2 shadow-2xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-black text-amber-700 uppercase tracking-widest flex items-center gap-1 mr-1">
+                    <Sparkles size={11} /> Refined Concepts:
+                  </span>
+                  {(refinedMeta.entities || []).slice(0, 6).map((ent, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 rounded-lg bg-white text-slate-700 border border-amber-200/70 text-[11px] font-bold"
+                    >
+                      {ent}
+                    </span>
+                  ))}
+                </div>
+                {onDismissRefinedMeta && (
+                  <button
+                    type="button"
+                    onClick={onDismissRefinedMeta}
+                    className="p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors shrink-0"
+                    title="Dismiss refinement suggestions"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {(() => {
+                const pills = [...(refinedMeta.suggestions || [])];
+                if (
+                  refinedMeta.boolean_query &&
+                  !pills.some((p) => p.toLowerCase() === refinedMeta.boolean_query.toLowerCase())
+                ) {
+                  pills.push(refinedMeta.boolean_query);
+                }
+                const uniquePills = pills.filter(Boolean).slice(0, 4);
+                if (uniquePills.length === 0) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-amber-200/50">
+                    <span className="text-[10px] font-bold text-slate-500 mr-1">Try query:</span>
+                    {uniquePills.map((pill, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => onSelectRefinedPill && onSelectRefinedPill(pill)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-900 hover:text-white text-slate-800 border border-slate-200 text-[11px] font-bold transition-colors shadow-2xs cursor-pointer"
+                      >
+                        <Search size={10} />
+                        <span>{pill}</span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
           {/* Cooldown Warnings */}
           <AnimatePresence>
             {cooldownTime > 0 && (
@@ -243,25 +315,26 @@ const SearchBar = ({
                   <div className="min-w-0 space-y-3">
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 flex items-center gap-2">
                       <LayoutGrid size={12} className="text-slate-500" />
-                      Algorithm Priority
+                      Sort Priority
                     </label>
-                    <div className="flex flex-col bg-slate-50 p-1.5 rounded-2xl border border-slate-100 gap-1">
-                      <button
-                        onClick={() => setSortBy('relevance')}
-                        className={`w-full py-3 text-xs font-black uppercase tracking-widest rounded-xl transition-all ${
-                          sortBy === 'relevance' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'
-                        }`}
-                      >
-                        Relevance
-                      </button>
-                      <button
-                        onClick={() => setSortBy('date')}
-                        className={`w-full py-3 text-xs font-black uppercase tracking-widest rounded-xl transition-all ${
-                          sortBy === 'date' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'
-                        }`}
-                      >
-                        Latest Date
-                      </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 bg-slate-50 p-1.5 rounded-2xl border border-slate-100 gap-1">
+                      {[
+                        { id: 'relevance', label: 'Best Match & Quality' },
+                        { id: 'citations', label: 'Most Cited' },
+                        { id: 'date', label: 'Newest' },
+                        { id: 'open_access', label: 'Open Access First' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSortBy(opt.id)}
+                          className={`w-full py-2.5 px-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all ${
+                            sortBy === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 

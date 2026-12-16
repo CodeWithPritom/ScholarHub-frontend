@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../Footer';
+import SEOHead from '../components/SEOHead';
 
 const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
   const navigate = useNavigate();
@@ -18,6 +19,11 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#171717] font-sans selection:bg-blue-500/30 relative flex flex-col">
+      <SEOHead
+        title="Privacy Policy | ScholarHub AI"
+        description="Learn how ScholarHub AI protects your research documents, search privacy, consent preferences, and academic account data."
+        canonicalPath="/privacy"
+      />
       <Navbar user={user} profile={profile} transparent={false} liveUsersCount={liveUsersCount} onLogout={onLogout} />
 
       {/* Hero Header */}

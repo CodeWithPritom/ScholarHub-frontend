@@ -81,16 +81,16 @@ export const ProUpgradeModal = ({ isOpen, onClose, navigate, reason }) => (
           </div>
           
           <h3 className="text-xl sm:text-2xl font-black text-slate-900 mb-2 tracking-tight">
-            {reason === 'limit_100' ? 'Upgrade to PRO' : 'Unlock PRO Synthesis'}
+            {reason === 'limit_100' ? 'Upgrade to PRO' : 'Unlock PRO Research Suite'}
           </h3>
           <p className="text-slate-600 text-xs sm:text-sm font-medium leading-relaxed mb-6">
             {reason === 'limit_100' ? (
               <>
-                STARTER tier is limited to 50 articles and 50 AI summaries per day. Upgrade to <strong className="text-slate-900 font-bold">ScholarHub AI PRO</strong> for 100 results per search, 100 daily AI power-uses, and full IDE workspace capabilities.
+                Free tier returns up to 20 papers per search with standard cooldowns. Upgrade to <strong className="text-slate-900 font-bold">ScholarHub AI PRO</strong> for up to 100 papers per search, 3,000 weekly Zaps, and Deep Reasoning synthesis.
               </>
             ) : (
               <>
-                Automated Literature Reviews are exclusive to <strong className="text-slate-900 font-bold">ScholarHub AI PRO</strong> members. Upgrade your plan to get 100 results per search, 100 daily AI power-uses, and synthesize up to 15 papers simultaneously.
+                Deep Systematic Reviews &amp; Research Gap Analysis run best on <strong className="text-slate-900 font-bold">ScholarHub AI PRO</strong>. Upgrade for 3,000 weekly Zaps, 15 daily PDF uploads (up to 25 MB), and full 10,000-word Writing Studio access.
               </>
             )}
           </p>
@@ -146,7 +146,7 @@ export const StarterUpgradeModal = ({ isOpen, onClose, navigate }) => (
           
           <h3 className="text-xl sm:text-2xl font-black text-slate-900 mb-2 tracking-tight">Upgrade to STARTER</h3>
           <p className="text-slate-600 text-xs sm:text-sm font-medium leading-relaxed mb-6">
-            You've hit the FREE plan limit of 15 articles per search. Upgrade to <strong className="text-slate-900 font-bold">STARTER</strong> for 50 search results, 50 AI summaries, and priority queue speeds.
+            FREE accounts are capped at 20 papers per search and 500 weekly Zaps. Upgrade to <strong className="text-slate-900 font-bold">STARTER</strong> for up to 100 papers per search, Advanced Filters, 1,500 weekly Zaps, and fair-use Academic Polishing in Writing Studio.
           </p>
           
           <div className="space-y-2.5">

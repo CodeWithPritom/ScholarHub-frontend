@@ -5,9 +5,31 @@ import { supabase } from '../../supabaseClient';
 import { BASE_URL } from '../../utils/api';
 import ImpactBadge from './ImpactBadge';
 
+const CATEGORY_LABELS = {
+  breakthrough: 'Breakthroughs',
+  clinical: 'Clinical & Health',
+  technology: 'AI & Tech',
+  environment: 'Climate & Earth',
+  business_econ: 'Business & Econ',
+  policy: 'Law & Policy',
+  social_humanities: 'Society & Humanities',
+  general: 'General Science'
+};
+
 const SOURCE_COLORS = {
   NATURE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   SCIENCE: 'bg-blue-50 text-blue-700 border-blue-200',
+  SCIENCEDAILY: 'bg-blue-50 text-blue-700 border-blue-200',
+  'PHYS.ORG': 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  'MEDICAL XPRESS': 'bg-rose-50 text-rose-700 border-rose-200',
+  'TECH XPLORE': 'bg-violet-50 text-violet-700 border-violet-200',
+  'MIT NEWS': 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  'THE CONVERSATION': 'bg-amber-50 text-amber-700 border-amber-200',
+  'LSE BUSINESS REVIEW': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'LSE IMPACT': 'bg-teal-50 text-teal-700 border-teal-200',
+  'CARBON BRIEF': 'bg-green-50 text-green-700 border-green-200',
+  'HARVARD GAZETTE': 'bg-rose-50 text-rose-700 border-rose-200',
+  'ARXIV ECONOMICS': 'bg-slate-100 text-slate-700 border-slate-200',
   EUREKALERT: 'bg-amber-50 text-amber-700 border-amber-200',
   PUBMED: 'bg-purple-50 text-purple-700 border-purple-200',
   DEFAULT: 'bg-slate-100 text-slate-700 border-slate-200'
@@ -64,7 +86,8 @@ const NewsCard = ({ article, user }) => {
       setCurrentSummary(data.ai_summary);
       setCurrentOrigin('user');
       setShowAiInsight(true);
-      window.dispatchEvent(new Event('user-credits-updated'));
+      window.dispatchEvent(new Event('credits_updated'));
+      window.dispatchEvent(new Event('scholarhub:credits-updated'));
       if (data.zaps_deducted > 0) {
         toast.success(`AI Summary unlocked for Community! (${data.zaps_deducted} Zaps used, ${data.remaining_zaps} Zaps remaining)`);
       } else {
@@ -114,7 +137,7 @@ const NewsCard = ({ article, user }) => {
           </span>
 
           <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px] bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200/70">
-            {category || 'General'}
+            {CATEGORY_LABELS[(category || 'general').toLowerCase()] || category || 'General'}
           </span>
 
           {isSystemInsight ? (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { BASE_URL } from '../utils/api'
+import { trackEvent } from '../utils/analytics'
 import { USD_PRICES } from '../utils/paddle'
 import CheckoutModal from '../components/CheckoutModal'
 import SEOHead from '../components/SEOHead'
@@ -53,9 +54,11 @@ const Cart = ({ user, profile }) => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
-  // Initial Plan & Duration
+  // Initial Plan, Duration & Optional Auto-Applied Coupon
   const initialPlan = (searchParams.get('plan') || 'pro').toLowerCase()
   const initialDur = (searchParams.get('duration') || '1_month').toLowerCase()
+  const urlCoupon = (searchParams.get('coupon') || '').trim().toUpperCase()
+  const autoAppliedCouponRef = useRef(false)
 
   const [selectedTier, setSelectedTier] = useState(initialPlan === 'starter' ? 'starter' : 'pro')
   const [selectedDuration, setSelectedDuration] = useState(
@@ -70,7 +73,7 @@ const Cart = ({ user, profile }) => {
   const [upgradedTierText, setUpgradedTierText] = useState('')
 
   // Promo Code State
-  const [promoInput, setPromoInput] = useState('')
+  const [promoInput, setPromoInput] = useState(() => urlCoupon || '')
   const [validatingPromo, setValidatingPromo] = useState(false)
   const [activeCoupon, setActiveCoupon] = useState(() => {
     try {
@@ -87,12 +90,65 @@ const Cart = ({ user, profile }) => {
     // Handle return from Paddle Checkout redirect
     if (searchParams.get('payment_success') === 'true') {
       const pTier = (searchParams.get('tier') || 'pro').toUpperCase()
-      setUpgradedTierText(pTier)
-      setIsCelebrationOpen(true)
-      window.dispatchEvent(new Event('profileUpdated'))
-      toast.success(`Paddle payment confirmed! Activated ${pTier} Scholar Tier.`)
+      Promise.resolve().then(() => {
+        trackEvent('purchase', 'monetization', pTier, 1)
+        setUpgradedTierText(pTier)
+        setIsCelebrationOpen(true)
+        window.dispatchEvent(new Event('profileUpdated'))
+        toast.success(`Paddle payment confirmed! Activated ${pTier} Scholar Tier.`)
+      })
     }
   }, [searchParams])
+
+  // Auto-apply ?coupon=CODE passed from Pricing / Gift Offer Popover / Sidebar
+  useEffect(() => {
+    if (!urlCoupon || autoAppliedCouponRef.current) return
+    if (couponCode === urlCoupon && activeCoupon?.success) {
+      autoAppliedCouponRef.current = true
+      return
+    }
+    if (!user?.id) return
+    autoAppliedCouponRef.current = true
+    let active = true
+    const autoValidate = async () => {
+      setValidatingPromo(true)
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) return
+        const res = await fetch(`${BASE_URL}/api/coupons/redeem`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ code: urlCoupon }),
+        })
+        if (!res.ok) return
+        const data = await res.json()
+        if (!active) return
+        const newStatus = {
+          success: data.message || `Offer ${urlCoupon} applied!`,
+          discount: data.discount_percent || 100,
+          applicable_tier: data.applicable_tier || 'both',
+          applicable_packages: data.applicable_packages || ['both'],
+        }
+        setActiveCoupon(newStatus)
+        setCouponCode(urlCoupon)
+        setPromoInput('')
+        sessionStorage.setItem('active_coupon_status', JSON.stringify(newStatus))
+        sessionStorage.setItem('active_coupon_code', urlCoupon)
+        toast.success(`Offer ${urlCoupon} (${newStatus.discount}% off) applied automatically!`)
+      } catch {
+        // non-blocking
+      } finally {
+        if (active) setValidatingPromo(false)
+      }
+    }
+    Promise.resolve().then(() => {
+      if (active) autoValidate()
+    })
+    return () => { active = false }
+  }, [urlCoupon, user?.id, couponCode, activeCoupon?.success])
 
   const currentPlan = TIER_DATA[selectedTier] || TIER_DATA.pro
   const currentCycle = DURATION_CYCLES[selectedDuration] || DURATION_CYCLES['1_month']
@@ -172,7 +228,9 @@ const Cart = ({ user, profile }) => {
 
     if (!user) {
       toast.error('Please sign in to validate your promotion.')
-      navigate(`/auth?redirect=/cart?plan=${selectedTier}&duration=${selectedDuration}`)
+      const couponParam = cleanCode || urlCoupon
+      const target = `/cart?plan=${selectedTier}&duration=${selectedDuration}${couponParam ? `&coupon=${encodeURIComponent(couponParam)}` : ''}`
+      navigate(`/auth?redirect=${encodeURIComponent(target)}`)
       return
     }
 
@@ -236,6 +294,8 @@ const Cart = ({ user, profile }) => {
       return
     }
 
+    trackEvent('checkout_start', 'monetization', selectedTier, Number(finalPayable || 0))
+
     // 100% Free Instant Automated Access requires an active account to link
     if (discountPercent === 100 && isApplicable) {
       if (!user) {
@@ -289,6 +349,7 @@ const Cart = ({ user, profile }) => {
         window.dispatchEvent(new Event('profileUpdated'))
 
         toast.success(resData.message || `Activated ${selectedTier.toUpperCase()} successfully!`)
+        trackEvent('purchase', 'monetization', selectedTier.toUpperCase(), 0)
         setIsCelebrationOpen(true)
       } catch (err) {
         toast.error(err.message)
