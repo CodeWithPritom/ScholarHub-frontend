@@ -1607,6 +1607,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   const [totalUserPages, setTotalUserPages] = useState(1)
   const [totalUsersCount, setTotalUsersCount] = useState(0)
   const [loadingUsers, setLoadingUsers] = useState(false)
+  const [usersError, setUsersError] = useState('')
 
   // Payments & Coupons State
   const [pendingPayments, setPendingPayments] = useState([])
@@ -1754,32 +1755,59 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   }, [user, profile, navigate])
 
   const apiFetch = async (url, options = {}) => {
-    const res = await fetch(`${BASE_URL}${url}`, {
-      ...options,
-      headers: { 'Authorization': `Bearer ${authToken}`, 'Content-Type': 'application/json', ...options.headers }
-    })
-    if (res.status === 402) {
-      const err = await res.json().catch(() => ({}))
-      fireSessionExpired(err.detail || 'Your premium plan has expired.')
-      throw new Error(err.detail || 'Payment Required')
+    const { timeoutMs = 20000, signal: externalSignal, ...fetchOpts } = options
+    const controller = new AbortController()
+    let didTimeout = false
+    const timer = setTimeout(() => {
+      didTimeout = true
+      controller.abort()
+    }, timeoutMs)
+
+    const onExternalAbort = () => controller.abort()
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort()
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
     }
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      throw new Error(err.detail || `Request failed (${res.status})`)
+
+    try {
+      const res = await fetch(`${BASE_URL}${url}`, {
+        ...fetchOpts,
+        signal: controller.signal,
+        headers: { 'Authorization': `Bearer ${authToken}`, 'Content-Type': 'application/json', ...fetchOpts.headers }
+      })
+      if (res.status === 402) {
+        const err = await res.json().catch(() => ({}))
+        fireSessionExpired(err.detail || 'Your premium plan has expired.')
+        throw new Error(err.detail || 'Payment Required')
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.detail || `Request failed (${res.status})`)
+      }
+      return await res.json()
+    } catch (err) {
+      if (err?.name === 'AbortError' && didTimeout) {
+        throw new Error(`Request timed out (${Math.round(timeoutMs / 1000)}s). The server may be waking up — please retry.`)
+      }
+      throw err
+    } finally {
+      clearTimeout(timer)
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
     }
-    return res.json()
   }
 
-  // Command Center Metrics
+  // Command Center Metrics (parallelized)
   const fetchMetrics = async () => {
     setLoading(true)
     try {
-      const data = await apiFetch('/api/admin/command-center/metrics', { method: 'GET' })
-      setMetrics(data)
-      const logsRes = await apiFetch('/api/admin/command-center/system-logs?limit=40', { method: 'GET' })
-      if (logsRes?.logs) setLogs(logsRes.logs)
-      const actRes = await apiFetch('/api/admin/command-center/activity-stream?limit=15', { method: 'GET' })
-      if (actRes?.activities) setActivities(actRes.activities)
+      const [metricsR, logsR, actR] = await Promise.allSettled([
+        apiFetch('/api/admin/command-center/metrics', { method: 'GET' }),
+        apiFetch('/api/admin/command-center/system-logs?limit=40', { method: 'GET' }),
+        apiFetch('/api/admin/command-center/activity-stream?limit=15', { method: 'GET' }),
+      ])
+      if (metricsR.status === 'fulfilled' && metricsR.value) setMetrics(metricsR.value)
+      if (logsR.status === 'fulfilled' && logsR.value?.logs) setLogs(logsR.value.logs)
+      if (actR.status === 'fulfilled' && actR.value?.activities) setActivities(actR.value.activities)
     } catch (err) {
       console.error('Failed to fetch Command Center metrics:', err)
     } finally {
@@ -1803,6 +1831,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   // Fetch Users with Server-Side Pagination
   const fetchAllUsers = async (p = userPage, s = searchTerm, t = tierFilter, st = statusFilter, lim = userLimit) => {
     setLoadingUsers(true)
+    setUsersError('')
     try {
       const query = new URLSearchParams({
         page: p,
@@ -1811,7 +1840,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
         tier: t || 'all',
         status: st || 'all'
       }).toString()
-      const data = await apiFetch(`/api/admin/users/all?${query}`, { method: 'GET' })
+      const data = await apiFetch(`/api/admin/users/all?${query}`, { method: 'GET', timeoutMs: 20000 })
       if (data && data.users) {
         setUsersList(data.users)
         setTotalUsersCount(data.total || 0)
@@ -1821,6 +1850,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
       }
     } catch (err) {
       console.error('Failed to fetch users:', err)
+      setUsersError(err?.message || 'Could not load researchers directory. Please try again.')
     } finally {
       setLoadingUsers(false)
     }
@@ -1901,11 +1931,14 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
   }
 
   useEffect(() => {
-    if (authToken && isAdmin) {
+    if (!authToken || !isAdmin) return
+    if (activeTab === 'overview' || activeTab === 'analytics') {
       fetchStats()
+    }
+    if (activeTab === 'system_health' && (sysSubTab === 'probes' || sysSubTab === 'logs')) {
       fetchMetrics()
     }
-  }, [authToken, isAdmin])
+  }, [authToken, isAdmin, activeTab, sysSubTab])
 
   useEffect(() => {
     if (!authToken || !isAdmin) return
@@ -2916,11 +2949,41 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                 </div>
               </div>
 
-              {/* Table */}
+              {/* Table / Loading Skeleton / Error Retry */}
               {loadingUsers ? (
-                <div className="py-16 flex flex-col items-center justify-center gap-3">
-                  <Loader2 size={26} className="animate-spin text-indigo-600" />
-                  <span className="text-xs text-slate-500 font-bold">Loading researchers directory...</span>
+                <div className="p-4 sm:p-6 space-y-3" aria-label="Loading researchers directory">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-100 bg-slate-50/50 animate-pulse">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-slate-200 shrink-0" />
+                        <div className="space-y-1.5 flex-1 max-w-xs">
+                          <div className="h-3.5 bg-slate-200 rounded w-3/4" />
+                          <div className="h-2.5 bg-slate-100 rounded w-1/2" />
+                        </div>
+                      </div>
+                      <div className="h-5 w-16 bg-slate-200 rounded-full shrink-0" />
+                      <div className="h-4 w-20 bg-slate-100 rounded shrink-0 hidden sm:block" />
+                      <div className="h-7 w-20 bg-slate-200 rounded-lg shrink-0" />
+                    </div>
+                  ))}
+                  <div className="pt-2 flex items-center justify-center gap-2 text-xs text-slate-500 font-bold">
+                    <Loader2 size={14} className="animate-spin text-indigo-600" />
+                    <span>Loading researchers directory...</span>
+                  </div>
+                </div>
+              ) : usersError ? (
+                <div className="py-14 px-6 text-center flex flex-col items-center justify-center gap-3">
+                  <AlertCircle size={30} className="text-rose-500" />
+                  <div className="text-sm font-bold text-slate-900">Could not load User Directory</div>
+                  <p className="text-xs text-slate-500 max-w-md">{usersError}</p>
+                  <button
+                    type="button"
+                    onClick={() => fetchAllUsers(userPage, searchTerm, tierFilter, statusFilter, userLimit)}
+                    className="mt-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Retry</span>
+                  </button>
                 </div>
               ) : (
                 <div className="overflow-x-auto">

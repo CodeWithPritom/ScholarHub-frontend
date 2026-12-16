@@ -8,7 +8,7 @@
  * Guest users can browse & search, with auth prompts for AI synthesis and code generation.
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   Search, Database, Loader2, Sparkles, TrendingUp,
@@ -71,6 +71,8 @@ const DataHub = ({ user, profile, onLogout }) => {
   // Trending datasets
   const [trendingDatasets, setTrendingDatasets] = useState([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingError, setTrendingError] = useState(null);
+  const searchAbortRef = useRef(null);
 
   // Saved dataset keys in Supabase bookmarks ("dataset:<id>")
   const [savedDatasetKeys, setSavedDatasetKeys] = useState(() => new Set());
@@ -81,21 +83,40 @@ const DataHub = ({ user, profile, onLogout }) => {
   // ─── Fetch Saved Datasets & Trending on Mount ───
   const fetchTrending = useCallback(async () => {
     setTrendingLoading(true);
+    setTrendingError(null);
+    const controller = new AbortController();
+    let didTimeout = false;
+    const timer = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, 20000);
     try {
-      const res = await fetch(`${BASE_URL}/api/datasets/trending?limit=6`);
-      if (res.ok) {
-        const data = await res.json();
-        setTrendingDatasets(data.datasets || []);
+      const res = await fetch(`${BASE_URL}/api/datasets/trending?limit=6`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Could not load trending datasets (${res.status})`);
       }
+      const data = await res.json();
+      setTrendingDatasets(data.datasets || []);
     } catch (err) {
       console.warn('[DataHub] Trending fetch error:', err);
+      setTrendingError(
+        err?.name === 'AbortError' && didTimeout
+          ? 'Trending datasets timed out (20s). Please retry.'
+          : 'Could not load trending datasets.'
+      );
     } finally {
+      clearTimeout(timer);
       setTrendingLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchTrending();
+    const t = setTimeout(() => {
+      fetchTrending();
+    }, 0);
+    return () => clearTimeout(t);
   }, [fetchTrending]);
 
   useEffect(() => {
@@ -127,6 +148,17 @@ const DataHub = ({ user, profile, onLogout }) => {
     const q = searchQuery?.trim();
     if (!q) return;
 
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    let didTimeout = false;
+    const timer = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, 20000);
+
     setLoading(true);
     setError(null);
     setSearched(true);
@@ -142,7 +174,9 @@ const DataHub = ({ user, profile, onLogout }) => {
         page_size: pageSize.toString(),
       });
 
-      const res = await fetch(`${BASE_URL}/api/datasets/search?${params}`);
+      const res = await fetch(`${BASE_URL}/api/datasets/search?${params}`, {
+        signal: controller.signal,
+      });
 
       if (!res.ok) {
         throw new Error(`Search failed: HTTP ${res.status}`);
@@ -154,11 +188,22 @@ const DataHub = ({ user, profile, onLogout }) => {
       setCachedHit(data.cached || false);
       setSourcesQueried(data.sources_queried || []);
     } catch (err) {
+      if (err?.name === 'AbortError' && !didTimeout) {
+        return;
+      }
       console.error('[DataHub] Search error:', err);
-      setError('Search failed. Please try again.');
+      setError(
+        err?.name === 'AbortError' && didTimeout
+          ? 'Dataset search timed out (20s). Please retry.'
+          : 'Search failed. Please try again.'
+      );
       setResults([]);
     } finally {
-      setLoading(false);
+      clearTimeout(timer);
+      if (searchAbortRef.current === controller) {
+        searchAbortRef.current = null;
+        setLoading(false);
+      }
     }
   }, [source, format, discipline, sort, pageSize]);
 
@@ -186,10 +231,13 @@ const DataHub = ({ user, profile, onLogout }) => {
 
   // ─── Filter change triggers re-search ───
   useEffect(() => {
-    if (searched && query.trim()) {
-      performSearch(query, 1);
+    if (!searched || !query.trim()) return;
+    const t = setTimeout(() => {
       setPage(1);
-    }
+      performSearch(query, 1);
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, format, discipline, sort]);
 
   // ─── Pill click ───
@@ -537,6 +585,19 @@ const DataHub = ({ user, profile, onLogout }) => {
                       <div className="w-full h-3 bg-slate-50 rounded" />
                     </div>
                   ))}
+                </div>
+              ) : trendingError ? (
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-8 text-center flex flex-col items-center justify-center gap-3">
+                  <AlertCircle size={24} className="text-amber-500" />
+                  <p className="text-sm font-medium text-slate-700">{trendingError}</p>
+                  <button
+                    type="button"
+                    onClick={fetchTrending}
+                    className="px-4 py-2 rounded-xl bg-[#315CFF] hover:bg-[#2547d0] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Retry Trending</span>
+                  </button>
                 </div>
               ) : trendingDatasets.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

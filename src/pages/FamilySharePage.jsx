@@ -25,6 +25,7 @@ import {
   ExternalLink,
   Search,
   Download,
+  RefreshCw,
 } from 'lucide-react';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import SEOHead from '../components/SEOHead';
@@ -48,6 +49,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
   const inviteToken = (searchParams.get('invite') || '').trim();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [overview, setOverview] = useState(null);
   const [activeTab, setActiveTab] = useState('activity');
 
@@ -77,13 +79,27 @@ export default function FamilySharePage({ user, profile, onLogout }) {
   }, []);
 
   const loadOverview = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError('');
+    const controller = new AbortController();
+    let didTimeout = false;
+    const timer = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, 20000);
     try {
       const token = await getToken();
-      if (!token) return;
+      if (!token) {
+        setLoadError('Your session expired. Please sign in again.');
+        return;
+      }
       const qs = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
       const res = await fetch(`${BASE_URL}/api/family/overview${qs}`, {
+        signal: controller.signal,
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -96,8 +112,14 @@ export default function FamilySharePage({ user, profile, onLogout }) {
         setGroupNameInput(data.group.group_name);
       }
     } catch (err) {
-      toast.error(err.message || 'Could not load Family Share workspace.');
+      const msg =
+        err?.name === 'AbortError' && didTimeout
+          ? 'Request timed out (20s). The server may be waking up — please retry.'
+          : err.message || 'Could not load Family Share workspace.';
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
+      clearTimeout(timer);
       setLoading(false);
     }
   }, [user?.id, inviteToken, getToken]);
@@ -376,6 +398,20 @@ export default function FamilySharePage({ user, profile, onLogout }) {
             <div className="bg-white border border-[#E5E5DF] rounded-2xl p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
               <Loader2 size={24} className="animate-spin text-[#315CFF]" />
               <span className="text-sm font-medium">Loading Family Share pool...</span>
+            </div>
+          ) : loadError && !overview ? (
+            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-10 flex flex-col items-center justify-center gap-3 text-center">
+              <AlertCircle size={28} className="text-rose-500" />
+              <div className="text-base font-semibold text-[#0F172A]">Could not load Family Share</div>
+              <p className="text-sm text-slate-600 max-w-md">{loadError}</p>
+              <button
+                type="button"
+                onClick={loadOverview}
+                className="mt-1 px-4 py-2 rounded-xl bg-[#315CFF] hover:bg-[#2547d0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw size={13} />
+                <span>Retry</span>
+              </button>
             </div>
           ) : (
             <>

@@ -3685,6 +3685,13 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     let autoSearchQuery = '';
     let autoSearchYear = null;
 
+    const controller = new AbortController();
+    let didTimeout = false;
+    const mentorTimeout = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, 45000);
+
     try {
       const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
       const deviceId = getOrCreateDeviceId();
@@ -3694,6 +3701,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
       const res = await fetch(`${BASE_URL}/ai/mentor-coach`, {
         method: 'POST',
+        signal: controller.signal,
         headers,
         body: JSON.stringify({
           message: cleanTopic,
@@ -3737,12 +3745,18 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       setMessages(prev => [...prev, coachMsg]);
       setTimeout(() => scrollToBottom(true), 80);
     } catch (err) {
-      toast.error(err.message || 'Mentor coaching paused — please rephrase your topic below.');
+      const friendlyErr =
+        err?.name === 'AbortError' && didTimeout
+          ? 'The Research Mentor took too long to respond (45s). Please try sending your message again.'
+          : err.message || 'Mentor coaching paused — please rephrase your topic below.';
+      toast.error(friendlyErr);
       const fallbackMsg = {
         id: `coach_${Date.now()}`,
         role: 'assistant',
         isMentorCoach: true,
-        content: 'Sorry, I hit a quick connection bump. Could you share the core 2–4 keywords of your research topic so we can find real papers for free?',
+        content: didTimeout
+          ? 'The Research Mentor timed out after 45s. Please retry or share the core 2–4 keywords of your research topic.'
+          : 'Sorry, I hit a quick connection bump. Could you share the core 2–4 keywords of your research topic so we can find real papers for free?',
         mentorMeta: {
           intent: 'conversation',
           suggested_angles: [],
@@ -3758,6 +3772,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       };
       setMessages(prev => [...prev, fallbackMsg]);
     } finally {
+      clearTimeout(mentorTimeout);
       setIsCoaching(false);
     }
 
