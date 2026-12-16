@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
@@ -1733,7 +1733,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
       try {
         const { data: { session } } = await supabase.auth.getSession()
         if (!session) { navigate('/auth'); return }
-        setAuthToken(session.access_token)
+        setAuthToken((prev) => (prev === session.access_token ? prev : session.access_token))
 
         const userRole = profile?.role || session.user?.user_metadata?.role
         const hardcodedAdmin = (session.user?.email === 'arupbhowmikpritom@gmail.com')
@@ -1752,9 +1752,9 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
       }
     }
     checkAdmin()
-  }, [user, profile, navigate])
+  }, [user?.id, profile?.role, navigate])
 
-  const apiFetch = async (url, options = {}) => {
+  const apiFetch = useCallback(async (url, options = {}) => {
     const { timeoutMs = 20000, signal: externalSignal, ...fetchOpts } = options
     const controller = new AbortController()
     let didTimeout = false
@@ -1794,7 +1794,7 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
       clearTimeout(timer)
       if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
     }
-  }
+  }, [authToken])
 
   // Command Center Metrics (parallelized)
   const fetchMetrics = async () => {
@@ -2833,6 +2833,68 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
             </div>
           )}
 
+              {/* SUB-TAB: SYSTEM LOGS (inside system_health) */}
+              {sysSubTab === 'logs' && (
+                <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                      <Terminal size={16} className="text-indigo-600" /> Command Center System Logs
+                    </h2>
+
+                    <div className="flex items-center gap-2">
+                      {['ALL', 'SHIELD', 'SUCCESS', 'WARNING', 'ERROR'].map(lvl => (
+                        <button
+                          key={lvl}
+                          onClick={() => setLogFilter(lvl)}
+                          className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border cursor-pointer ${
+                            logFilter === lvl ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Log Stream Container */}
+                  <div
+                    ref={logContainerRef}
+                    className="h-96 bg-[#FAFAF8] rounded-2xl border border-[#E5E5DF] p-4 font-mono text-xs overflow-y-auto space-y-2 relative"
+                  >
+                    {filteredLogs.length === 0 ? (
+                      <div className="text-slate-500 italic">No log entries matching filter '{logFilter}'</div>
+                    ) : (
+                      filteredLogs.map((l, i) => (
+                        <div key={i} className="flex items-start gap-2.5 text-[#171717] hover:bg-[#F3F3EF]/60 p-1.5 rounded transition-colors text-[11px]">
+                          <span className="text-slate-500 shrink-0">[{l.timestamp}]</span>
+                          <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase shrink-0 ${
+                            l.level === 'SHIELD' ? 'bg-cyan-950 text-cyan-400 border border-cyan-800' :
+                            l.level === 'SUCCESS' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' :
+                            l.level === 'WARNING' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
+                            'bg-rose-950 text-rose-400 border border-rose-800'
+                          }`}>
+                            {l.level}
+                          </span>
+                          <span className="text-slate-500 shrink-0">[{l.category}]</span>
+                          <span className="text-[#171717]">{l.message}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      onClick={scrollToTopLogs}
+                      className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold border border-slate-200 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowUp size={14} /> Back to Top
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* TAB: TIERS & QUOTA CONFIGURATION */}
           {activeTab === 'tiers' && (
             <TierManagementSection apiFetch={apiFetch} />
@@ -3551,68 +3613,6 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
                   )}
                 </div>
               </div>
-            </div>
-          )}
-
-          {/* SUB-TAB: SYSTEM LOGS (inside system_health) */}
-          {sysSubTab === 'logs' && (
-            <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                  <Terminal size={16} className="text-indigo-600" /> Command Center System Logs
-                </h2>
-
-                <div className="flex items-center gap-2">
-                  {['ALL', 'SHIELD', 'SUCCESS', 'WARNING', 'ERROR'].map(lvl => (
-                    <button
-                      key={lvl}
-                      onClick={() => setLogFilter(lvl)}
-                      className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border cursor-pointer ${
-                        logFilter === lvl ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Log Stream Container */}
-              <div
-                ref={logContainerRef}
-                className="h-96 bg-[#FAFAF8] rounded-2xl border border-[#E5E5DF] p-4 font-mono text-xs overflow-y-auto space-y-2 relative"
-              >
-                {filteredLogs.length === 0 ? (
-                  <div className="text-slate-500 italic">No log entries matching filter '{logFilter}'</div>
-                ) : (
-                  filteredLogs.map((l, i) => (
-                    <div key={i} className="flex items-start gap-2.5 text-[#171717] hover:bg-[#F3F3EF]/60 p-1.5 rounded transition-colors text-[11px]">
-                      <span className="text-slate-500 shrink-0">[{l.timestamp}]</span>
-                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase shrink-0 ${
-                        l.level === 'SHIELD' ? 'bg-cyan-950 text-cyan-400 border border-cyan-800' :
-                        l.level === 'SUCCESS' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' :
-                        l.level === 'WARNING' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
-                        'bg-rose-950 text-rose-400 border border-rose-800'
-                      }`}>
-                        {l.level}
-                      </span>
-                      <span className="text-slate-500 shrink-0">[{l.category}]</span>
-                      <span className="text-[#171717]">{l.message}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-
-                <div className="flex justify-end">
-                <button
-                  onClick={scrollToTopLogs}
-                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold border border-slate-200 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowUp size={14} /> Back to Top
-                </button>
-              </div>
-            </div>
-          )}
             </div>
           )}
 

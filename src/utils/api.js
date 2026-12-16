@@ -36,48 +36,111 @@ export const BASE_URL = typeof window !== 'undefined' && window.location && wind
 
 // All production known backend origins for the auto-fallback interceptor
 const KNOWN_PRIMARY_PREFIXES = [PRIMARY_URL, RENDER_FALLBACK_URL, BASE_URL].filter(Boolean);
-const BACKUP_CANDIDATES = [BACKUP_URL, RENDER_FALLBACK_URL, TAILSCALE_FALLBACK_URL];
+const OPTIONAL_BACKUP_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BACKUP_API_URL) || '';
+const BACKUP_CANDIDATES = [RENDER_FALLBACK_URL, OPTIONAL_BACKUP_URL].filter(Boolean);
+
+const CANDIDATE_COOLDOWN_MS = 5 * 60 * 1000;
+const ACTIVE_OVERRIDE_TTL_MS = 2 * 60 * 1000;
+const FALLBACK_PROBE_TIMEOUT_MS = 6000;
+const _deadCandidateUntil = new Map();
+let _activeOriginOverride = null;
+let _activeOriginOverrideUntil = 0;
+
+function _isValidFailoverResponse(res) {
+  if (!res) return false;
+  const serverHdr = (res.headers?.get?.('server') || '').toLowerCase();
+  if (res.status === 404 || serverHdr.includes('vercel')) return false;
+  return res.ok || [400, 401, 402, 403, 422, 429].includes(res.status);
+}
 
 // ─── Auto-Fallback Fetch Interceptor ───
-// Overrides the native window.fetch to provide seamless multi-tier failover
+// Overrides the native window.fetch to provide seamless failover without retry storms
 const originalFetch = window.fetch;
 window.fetch = async function(resource, config) {
   let urlStr = typeof resource === 'string' ? resource : (resource instanceof Request ? resource.url : String(resource));
-  
+  const isLocalhost = urlStr && (urlStr.includes('localhost') || urlStr.includes('127.0.0.1'));
+  const matchedPrefix = !isLocalhost && KNOWN_PRIMARY_PREFIXES.find(p => urlStr && urlStr.startsWith(p));
+
+  // If a recent fallback origin is already known healthy, route directly to avoid dead-primary latency
+  if (matchedPrefix && _activeOriginOverride && Date.now() < _activeOriginOverrideUntil && matchedPrefix !== _activeOriginOverride) {
+    urlStr = urlStr.replace(matchedPrefix, _activeOriginOverride);
+    if (typeof resource === 'string') {
+      resource = urlStr;
+    } else if (resource instanceof Request) {
+      try {
+        resource = new Request(urlStr, resource.clone());
+      } catch {
+        resource = urlStr;
+      }
+    }
+  }
+
+  let gotHttp5xx = false;
   try {
     const res = await originalFetch(resource, config);
-    // If the primary server is down (502, 503, 504), throw an error to trigger the catch block fallback
+    // If the primary server is down (502, 503, 504), throw an error to trigger fallback check
     if (res && (res.status === 502 || res.status === 503 || res.status === 504)) {
+      gotHttp5xx = true;
       throw new Error(`Server Error: ${res.status}`);
     }
     return res;
   } catch (error) {
-    // Only attempt backup fallback for production backend URLs, not localhost development
-    const isLocalhost = urlStr && (urlStr.includes('localhost') || urlStr.includes('127.0.0.1'));
-    const matchedPrefix = !isLocalhost && KNOWN_PRIMARY_PREFIXES.find(p => urlStr && urlStr.startsWith(p));
-    
+    // NEVER retry on caller-initiated AbortError or timeout
+    if (error?.name === 'AbortError' || config?.signal?.aborted) {
+      throw error;
+    }
+
     if (matchedPrefix) {
-      // Sequentially attempt backup candidates
+      const now = Date.now();
       for (const candidateUrl of BACKUP_CANDIDATES) {
-        if (candidateUrl === matchedPrefix) continue; // Skip identical
+        if (candidateUrl === matchedPrefix) continue;
+        // Skip Render fallback on HTTP 5xx from PRIMARY_URL because both resolve to the same Render cluster
+        if (gotHttp5xx && matchedPrefix === PRIMARY_URL && candidateUrl === RENDER_FALLBACK_URL) {
+          continue;
+        }
+        if ((_deadCandidateUntil.get(candidateUrl) || 0) > now) {
+          continue;
+        }
+
+        const probeController = new AbortController();
+        const probeTimer = setTimeout(() => probeController.abort(), FALLBACK_PROBE_TIMEOUT_MS);
+        const onExternalAbort = () => probeController.abort();
+        if (config?.signal) {
+          if (config.signal.aborted) {
+            clearTimeout(probeTimer);
+            throw error;
+          }
+          config.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+
         try {
           const newUrlStr = urlStr.replace(matchedPrefix, candidateUrl);
           let newResource = newUrlStr;
-          let newConfig = config;
+          const newConfig = { ...(config || {}), signal: probeController.signal };
           if (resource instanceof Request) {
             try {
-              newResource = resource.clone();
-              newResource = new Request(newUrlStr, newResource);
-            } catch (cloneErr) {
+              newResource = new Request(newUrlStr, resource.clone());
+            } catch {
               newResource = newUrlStr;
             }
           }
           const backupRes = await originalFetch(newResource, newConfig);
-          if (backupRes && backupRes.status < 500) {
+          if (_isValidFailoverResponse(backupRes)) {
+            _activeOriginOverride = candidateUrl;
+            _activeOriginOverrideUntil = Date.now() + ACTIVE_OVERRIDE_TTL_MS;
             return backupRes;
           }
-        } catch (backupErr) {
-          // Continue to next candidate
+          _deadCandidateUntil.set(candidateUrl, Date.now() + CANDIDATE_COOLDOWN_MS);
+        } catch {
+          if (config?.signal?.aborted) {
+            throw error;
+          }
+          _deadCandidateUntil.set(candidateUrl, Date.now() + CANDIDATE_COOLDOWN_MS);
+        } finally {
+          clearTimeout(probeTimer);
+          if (config?.signal) {
+            config.signal.removeEventListener('abort', onExternalAbort);
+          }
         }
       }
     }

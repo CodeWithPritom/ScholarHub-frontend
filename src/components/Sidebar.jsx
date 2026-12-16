@@ -9,7 +9,7 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import logo from '../assets/images/logo.png';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
-import { BASE_URL } from '../utils/api';
+import { fetchLabAccess, fetchFamilyOverview } from '../utils/workspaceCache';
 import { fetchActivePromo, isPromoEligibleForTier } from '../utils/promoOffers';
 
 const EXPLORE_PATHS = ['/opportunities', '/datasets', '/news', '/academy', '/trials'];
@@ -51,18 +51,20 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
   }, []);
 
   const fetchCredits = useCallback(async () => {
-    if (!user?.id) return;
+    const uid = user?.id;
+    const createdAt = user?.created_at;
+    if (!uid) return;
     try {
       const { data } = await supabase
         .from('profiles')
         .select('compute_credits, total_credits, export_count, user_tier, last_reset_date, plan_expiry_date')
-        .eq('id', user.id)
+        .eq('id', uid)
         .maybeSingle();
 
       const { data: subData } = await supabase
         .from('subscriptions')
         .select('tier, expires_at')
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .maybeSingle();
 
       let resolvedTier = (data?.user_tier || 'free').toLowerCase();
@@ -88,7 +90,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
         setTotalCredits(Number(activeFamilyPool.pool.total_credits || 3000));
         setComputeCredits(Number(activeFamilyPool.pool.compute_credits ?? 0));
         setExportCount(Number(activeFamilyPool.pool.export_count ?? 0));
-        const qInfo = getQuotaResetInfo(activeFamilyPool.pool.last_reset_date || user?.created_at);
+        const qInfo = getQuotaResetInfo(activeFamilyPool.pool.last_reset_date || createdAt);
         setNextResetText(qInfo.label);
       } else {
         setTotalCredits(maxCredits);
@@ -103,7 +105,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
         }
 
         // Calculate Next Quota Refresh Date (Unified 7-day rolling cycle)
-        const quotaInfo = getQuotaResetInfo(data?.last_reset_date || user?.created_at);
+        const quotaInfo = getQuotaResetInfo(data?.last_reset_date || createdAt);
         setNextResetText(quotaInfo.label);
       }
       setUserTier(effectiveTier);
@@ -111,7 +113,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
       const { count, error: countError } = await supabase
         .from('bookmarks')
         .select('id', { count: 'exact' })
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .limit(1);
       if (!countError && count !== null) setSavedPapersCount(count);
 
@@ -119,13 +121,18 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
       const { count: auditCount, error: auditCountError } = await supabase
         .from('audit_history')
         .select('id', { count: 'exact' })
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .limit(1);
       if (!auditCountError && auditCount !== null) setAuditSessionCount(auditCount);
     } catch (err) {
       console.error('Error fetching compute credits:', err);
     }
-  }, [user]);
+  }, [user?.id, user?.created_at]);
+
+  const fetchCreditsRef = useRef(fetchCredits);
+  useEffect(() => {
+    fetchCreditsRef.current = fetchCredits;
+  }, [fetchCredits]);
 
   useEffect(() => {
     let active = true;
@@ -156,13 +163,14 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
 
     // Supabase Realtime Subscription for instantaneous DB updates
     let channel;
-    if (user?.id) {
+    const uid = user?.id;
+    if (uid) {
       channel = supabase
-        .channel(`sidebar_profile_${user.id}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` }, () => {
+        .channel(`sidebar_profile_${uid}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${uid}` }, () => {
           fetchCredits();
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions', filter: `user_id=eq.${user.id}` }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions', filter: `user_id=eq.${uid}` }, () => {
           fetchCredits();
         })
         .subscribe();
@@ -181,16 +189,17 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
       clearInterval(interval);
       if (channel) supabase.removeChannel(channel);
     };
-  }, [user, fetchCredits]);
+  }, [user?.id, fetchCredits]);
 
   const fetchHistory = useCallback(async () => {
-    if (!user) return;
+    const uid = user?.id;
+    if (!uid) return;
     try {
       setLoadingHistory(true);
       const { data, error } = await supabase
         .from('audit_history')
         .select('id, title, workflow, papers, chat_history, created_at, updated_at')
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .order('updated_at', { ascending: false })
         .limit(4);
 
@@ -202,17 +211,17 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
     } finally {
       setLoadingHistory(false);
     }
-  }, [user]);
+  }, [user?.id]);
 
   useEffect(() => {
     let active = true;
-    if (historyHovered && user) {
+    if (historyHovered && user?.id) {
       Promise.resolve().then(() => {
         if (active) fetchHistory();
       });
     }
     return () => { active = false; };
-  }, [historyHovered, user, fetchHistory]);
+  }, [historyHovered, user?.id, fetchHistory]);
 
   const handleHistoryMouseEnter = () => {
     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
@@ -283,26 +292,25 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
   const userField = (profile?.academic_field || user?.user_metadata?.academic_field || '').toLowerCase();
 
   useEffect(() => {
-    if (!user?.id) return;
+    const uid = user?.id;
+    if (!uid) return;
     let cancelled = false;
-    const checkLabAndFamilyAccess = async () => {
+    const checkLabAndFamilyAccess = async ({ force = false } = {}) => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.access_token) return;
-        const headers = { Authorization: `Bearer ${session.access_token}` };
-        const [labRes, famRes] = await Promise.all([
-          fetch(`${BASE_URL}/api/research-lab/access`, { headers }),
-          fetch(`${BASE_URL}/api/family/overview`, { headers }),
+        const [labRes, famRes] = await Promise.allSettled([
+          fetchLabAccess(uid, { force }),
+          fetchFamilyOverview(uid, { force }),
         ]);
-        if (!cancelled && labRes.ok) {
-          const data = await labRes.json();
+        if (cancelled) return;
+        if (labRes.status === 'fulfilled' && labRes.value) {
+          const data = labRes.value;
           setLabPreviewAccess(Boolean(data.can_access));
           const entitlement = data.pro_entitlement || null;
           labProRef.current = Boolean(entitlement);
           setLabProEntitlement(entitlement);
         }
-        if (!cancelled && famRes.ok) {
-          const fData = await famRes.json();
+        if (famRes.status === 'fulfilled' && famRes.value) {
+          const fData = famRes.value;
           setFamilyOverview(fData);
           const isActivePoolMember =
             fData?.in_group &&
@@ -311,15 +319,13 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
             fData?.pool;
           familyPoolRef.current = isActivePoolMember ? fData : null;
         }
-        if (!cancelled) {
-          fetchCredits();
-        }
+        fetchCreditsRef.current();
       } catch {
         // non-blocking
       }
     };
-    checkLabAndFamilyAccess();
-    const onRefreshAccess = () => checkLabAndFamilyAccess();
+    checkLabAndFamilyAccess({ force: false });
+    const onRefreshAccess = () => checkLabAndFamilyAccess({ force: true });
     window.addEventListener('scholarhub:lab-access-updated', onRefreshAccess);
     window.addEventListener('scholarhub:family-updated', onRefreshAccess);
     return () => {
@@ -327,7 +333,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
       window.removeEventListener('scholarhub:lab-access-updated', onRefreshAccess);
       window.removeEventListener('scholarhub:family-updated', onRefreshAccess);
     };
-  }, [user?.id, fetchCredits]);
+  }, [user?.id]);
   const isLifeScienceUser = /med|medic|clinic|bio|pharma|health|genet|nurs|neuro|immuno|onco|public health|life science|biochem|microbio|dent|vet/.test(userField);
 
   const [exploreOpen, setExploreOpen] = useState(() =>

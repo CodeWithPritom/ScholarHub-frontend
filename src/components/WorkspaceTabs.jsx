@@ -4,8 +4,7 @@ import { User, Menu, ChevronDown, ShieldAlert, MessageCircle, LogOut, HelpCircle
 import NotificationBell from './NotificationBell';
 import GiftOfferPopover from './GiftOfferPopover';
 import { fetchActivePromo, isPromoEligibleForTier } from '../utils/promoOffers';
-import { supabase } from '../supabaseClient';
-import { BASE_URL } from '../utils/api';
+import { fetchLabAccess } from '../utils/workspaceCache';
 
 const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPageGuide = false, onOpenPageGuide }) => {
   const location = useLocation();
@@ -27,28 +26,25 @@ const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPage
   }, []);
 
   useEffect(() => {
-    if (!user?.id) return undefined;
+    const uid = user?.id;
+    if (!uid) return undefined;
     let cancelled = false;
-    const checkLab = async () => {
+    const checkLab = async ({ force = false } = {}) => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.access_token) return;
-        const res = await fetch(`${BASE_URL}/api/research-lab/access`, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        if (!cancelled && res.ok) {
-          const data = await res.json();
+        const data = await fetchLabAccess(uid, { force });
+        if (!cancelled && data) {
           setLabProEntitlement(data?.pro_entitlement || null);
         }
       } catch {
         // non-blocking
       }
     };
-    checkLab();
-    window.addEventListener('scholarhub:lab-access-updated', checkLab);
+    checkLab({ force: false });
+    const onRefreshLab = () => checkLab({ force: true });
+    window.addEventListener('scholarhub:lab-access-updated', onRefreshLab);
     return () => {
       cancelled = true;
-      window.removeEventListener('scholarhub:lab-access-updated', checkLab);
+      window.removeEventListener('scholarhub:lab-access-updated', onRefreshLab);
     };
   }, [user?.id]);
 

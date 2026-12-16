@@ -22,6 +22,7 @@ import DeadlineCountdown from '../components/intelligence/DeadlineCountdown';
 import SEOHead from '../components/SEOHead';
 import { supabase } from '../supabaseClient';
 import { BASE_URL } from '../utils/api';
+import { fetchLabAccess } from '../utils/workspaceCache';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
 
 const HomeDashboard = ({ user, profile, onLogout }) => {
@@ -94,8 +95,8 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
           : Promise.resolve([]);
 
         const apiPromise = Promise.allSettled([
-          user?.id && authHeader.Authorization
-            ? fetch(`${BASE_URL}/api/research-lab/access`, { headers: authHeader }).then((r) => (r.ok ? r.json() : null))
+          user?.id
+            ? fetchLabAccess(user.id).catch(() => null)
             : Promise.resolve(null),
           fetch(`${BASE_URL}/api/intelligence/news?limit=3`, { headers: authHeader }).then((r) => (r.ok ? r.json() : null)),
           fetch(`${BASE_URL}/api/intelligence/opportunities?limit=3`, { headers: authHeader }).then((r) => (r.ok ? r.json() : null)),

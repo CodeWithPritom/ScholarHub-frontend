@@ -31,6 +31,7 @@ import WorkspaceLayout from '../components/WorkspaceLayout';
 import SEOHead from '../components/SEOHead';
 import { supabase } from '../supabaseClient';
 import { BASE_URL } from '../utils/api';
+import { fetchFamilyOverview, invalidateWorkspaceCache } from '../utils/workspaceCache';
 import { trackEvent } from '../utils/analytics';
 
 const ACTION_LABELS = {
@@ -78,60 +79,39 @@ export default function FamilySharePage({ user, profile, onLogout }) {
     return session?.access_token || '';
   }, []);
 
-  const loadOverview = useCallback(async () => {
-    if (!user?.id) {
+  const userId = user?.id;
+
+  const loadOverview = useCallback(async (force = false) => {
+    if (!userId) {
       setLoading(false);
       return;
     }
     setLoading(true);
     setLoadError('');
-    const controller = new AbortController();
-    let didTimeout = false;
-    const timer = setTimeout(() => {
-      didTimeout = true;
-      controller.abort();
-    }, 20000);
     try {
-      const token = await getToken();
-      if (!token) {
-        setLoadError('Your session expired. Please sign in again.');
-        return;
-      }
-      const qs = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
-      const res = await fetch(`${BASE_URL}/api/family/overview${qs}`, {
-        signal: controller.signal,
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'Could not load Family Share details.');
-      }
-      const data = await res.json();
+      const data = await fetchFamilyOverview(userId, { inviteToken, force });
       setOverview(data);
       if (data?.group?.group_name) {
         setGroupNameInput(data.group.group_name);
       }
     } catch (err) {
-      const msg =
-        err?.name === 'AbortError' && didTimeout
-          ? 'Request timed out (20s). The server may be waking up — please retry.'
-          : err.message || 'Could not load Family Share workspace.';
+      const msg = err?.message || 'Could not load Family Share workspace.';
       setLoadError(msg);
       toast.error(msg);
     } finally {
-      clearTimeout(timer);
       setLoading(false);
     }
-  }, [user?.id, inviteToken, getToken]);
+  }, [userId, inviteToken]);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      loadOverview();
+      loadOverview(false);
     }, 0);
     return () => clearTimeout(t);
   }, [loadOverview]);
 
   const notifySidebar = () => {
+    invalidateWorkspaceCache('family');
     window.dispatchEvent(new Event('scholarhub:family-updated'));
     window.dispatchEvent(new Event('profileUpdated'));
   };
@@ -156,7 +136,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
       if (!res.ok) throw new Error(data.detail || 'Could not save Family Share group.');
       toast.success(isRename ? 'Group name updated!' : 'Family Share group created!');
       notifySidebar();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Could not update group.');
     } finally {
@@ -193,7 +173,8 @@ export default function FamilySharePage({ user, profile, onLogout }) {
           ? `Invitation email sent to ${cleanEmail}!`
           : `Invitation link ready for ${cleanEmail} — copy and share below.`
       );
-      await loadOverview();
+      invalidateWorkspaceCache('family');
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Invitation failed.');
     } finally {
@@ -249,7 +230,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
           : `${member.full_name} resumed on shared pool.`
       );
       notifySidebar();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Action failed.');
     } finally {
@@ -269,7 +250,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
       if (!res.ok) throw new Error(data.detail || 'Could not remove member.');
       toast.info(data.message || 'Member removed cleanly.');
       notifySidebar();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Could not remove member.');
     } finally {
@@ -288,7 +269,8 @@ export default function FamilySharePage({ user, profile, onLogout }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Could not revoke invitation.');
       toast.info('Invitation revoked and seat freed.');
-      await loadOverview();
+      invalidateWorkspaceCache('family');
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Revoke failed.');
     } finally {
@@ -308,7 +290,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
       if (!res.ok) throw new Error(data.detail || 'Could not leave group.');
       toast.info(data.message || 'You left the Family Share group.');
       notifySidebar();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       toast.error(err.message || 'Could not leave group.');
     } finally {
@@ -406,7 +388,7 @@ export default function FamilySharePage({ user, profile, onLogout }) {
               <p className="text-sm text-slate-600 max-w-md">{loadError}</p>
               <button
                 type="button"
-                onClick={loadOverview}
+                onClick={() => loadOverview(true)}
                 className="mt-1 px-4 py-2 rounded-xl bg-[#315CFF] hover:bg-[#2547d0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw size={13} />

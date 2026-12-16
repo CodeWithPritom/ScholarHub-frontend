@@ -28,6 +28,7 @@ import WorkspaceLayout from '../components/WorkspaceLayout';
 import SEOHead from '../components/SEOHead';
 import { supabase } from '../supabaseClient';
 import { BASE_URL, fetchWithTimeout } from '../utils/api';
+import { fetchLabAccess, invalidateWorkspaceCache } from '../utils/workspaceCache';
 
 const formatBytesMB = (bytes = 0) => {
   const b = Number(bytes || 0);
@@ -154,21 +155,22 @@ const ResearchLab = ({ user, profile, onLogout }) => {
             toast.error(jData.detail || 'Could not accept Research Lab invitation.');
           } else {
             joinedLabId = jData.lab_id;
+            invalidateWorkspaceCache('lab');
             if (jData.unlocked_pro) {
               toast.success(`Welcome to ${jData.lab_name}! Pro access is now active for your account.`);
               window.dispatchEvent(new Event('credits_updated'));
               window.dispatchEvent(new Event('scholarhub:lab-access-updated'));
             } else {
               toast.success(`Joined ${jData.lab_name}!`);
+              window.dispatchEvent(new Event('scholarhub:lab-access-updated'));
             }
           }
           setSearchParams({}, { replace: true });
           setJoiningToken(false);
         }
 
-        const accRes = await fetch(`${BASE_URL}/api/research-lab/access`, { headers });
-        if (!cancelled && accRes.ok) {
-          const acc = await accRes.json();
+        const acc = await fetchLabAccess(user.id, { force: Boolean(joinToken) });
+        if (!cancelled && acc) {
           setAccessInfo(acc);
           if (acc.can_access) {
             await loadMyLabs(joinedLabId);

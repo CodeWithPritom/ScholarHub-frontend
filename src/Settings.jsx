@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabaseClient'
-import { BASE_URL } from './utils/api'
+import { BASE_URL, fetchWithTimeout } from './utils/api'
+import { getSessionAccessTokenSafe } from './utils/workspaceCache'
 import { buildShareUrl } from './utils/shareUtils'
 import { handlePasswordResetDeviceOverride } from './utils/deviceSync'
 import { validatePassword } from './utils/passwordPolicy'
@@ -176,41 +177,87 @@ const Settings = ({ user }) => {
   useEffect(() => {
     const urlTab = searchParams.get('tab')
     if (urlTab && ['profile', 'intelligence', 'security', 'data', 'notifications', 'tutorials'].includes(urlTab)) {
-      setActiveTab(urlTab)
+      Promise.resolve().then(() => setActiveTab(urlTab))
     }
   }, [searchParams])
 
+  const userId = user?.id
+  const userRef = useRef(user)
+  const hasLoadedOnceRef = useRef(false)
+  useEffect(() => {
+    userRef.current = user
+  }, [user])
+
   // Fetch Connected Devices
   const fetchDevices = useCallback(async () => {
-    if (!user?.id) return
+    const uid = userRef.current?.id
+    if (!uid) return
     try {
-      const { data } = await supabase
-        .from('user_devices')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
+      const { data } = await Promise.race([
+        supabase
+          .from('user_devices')
+          .select('*')
+          .eq('user_id', uid)
+          .order('created_at', { ascending: false }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Devices query timeout')), 10000)),
+      ])
       if (data) setDevices(data)
     } catch (e) {
       console.error("Error fetching devices:", e)
     }
-  }, [user])
+  }, [])
 
-  // Fetch Profile & User Metadata
+  // Fetch Profile & User Metadata (single token lookup + parallel bounded fetches)
   const fetchProfile = useCallback(async () => {
-    if (!user?.id) return
+    const currentUser = userRef.current
+    const uid = currentUser?.id
+    if (!uid) {
+      setLoading(false)
+      return
+    }
     try {
-      setLoading(true)
-      await fetchDevices()
+      if (!hasLoadedOnceRef.current) {
+        setLoading(true)
+      }
 
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url')
-        .eq('id', user.id)
-        .maybeSingle()
+      const token = await getSessionAccessTokenSafe()
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : null
+      const withCap = (promise, ms = 10000) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Settings query timeout')), ms)),
+        ])
 
-      const loadedName = profile?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || ''
-      const loadedField = profile?.academic_field || user.user_metadata?.academic_field || ''
-      const loadedStatus = profile?.academic_status || user.user_metadata?.academic_status || ''
+      const [, profileRes, prefRes, pubRes, intRes] = await Promise.allSettled([
+        fetchDevices(),
+        withCap(
+          supabase
+            .from('profiles')
+            .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url')
+            .eq('id', uid)
+            .maybeSingle(),
+          10000
+        ),
+        authHeaders
+          ? fetchWithTimeout(`${BASE_URL}/api/retention/preferences`, { headers: authHeaders }, 12000)
+          : Promise.resolve(null),
+        authHeaders
+          ? fetchWithTimeout(`${BASE_URL}/api/profile/public-settings`, { headers: authHeaders }, 12000)
+          : Promise.resolve(null),
+        authHeaders
+          ? fetchWithTimeout(`${BASE_URL}/api/intelligence/user-interests`, { headers: authHeaders }, 12000)
+          : Promise.resolve(null),
+      ])
+
+      const profile =
+        profileRes.status === 'fulfilled' && !profileRes.value?.error
+          ? profileRes.value?.data
+          : null
+
+      const meta = currentUser?.user_metadata || {}
+      const loadedName = profile?.full_name || meta.full_name || meta.name || ''
+      const loadedField = profile?.academic_field || meta.academic_field || ''
+      const loadedStatus = profile?.academic_status || meta.academic_status || ''
       const presetFieldsOnly = ACADEMIC_FIELDS.filter((f) => f !== CUSTOM_FIELD_OPTION)
 
       setFullName(loadedName)
@@ -223,80 +270,67 @@ const Settings = ({ user }) => {
         setCustomAcademicField('')
       }
 
-      setInstitution(profile?.institution || user.user_metadata?.institution || '')
-      setOrcidId(profile?.orcid_id || user.user_metadata?.orcid_id || '')
-      setGoogleScholarUrl(profile?.google_scholar_url || user.user_metadata?.google_scholar_url || '')
+      setInstitution(profile?.institution || meta.institution || '')
+      setOrcidId(profile?.orcid_id || meta.orcid_id || '')
+      setGoogleScholarUrl(profile?.google_scholar_url || meta.google_scholar_url || '')
 
-      // Fetch Retention / Email & Notification Preferences
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (session?.access_token) {
-          const prefRes = await fetch(`${BASE_URL}/api/retention/preferences`, {
-            headers: { Authorization: `Bearer ${session.access_token}` }
-          })
-          if (prefRes.ok) {
-            const pData = await prefRes.json()
-            setWeeklyDigestEnabled(pData.weekly_digest_enabled !== false)
-            setInAppRemindersEnabled(pData.in_app_reminders_enabled !== false)
-            setIsFounderAdmin(Boolean(pData.is_admin))
-            setAutoSendEnabled(Boolean(pData.auto_send_enabled))
-            if (pData.daily_cap) setDailyCap(pData.daily_cap)
-          }
+      if (prefRes.status === 'fulfilled' && prefRes.value?.ok) {
+        try {
+          const pData = await prefRes.value.json()
+          setWeeklyDigestEnabled(pData.weekly_digest_enabled !== false)
+          setInAppRemindersEnabled(pData.in_app_reminders_enabled !== false)
+          setIsFounderAdmin(Boolean(pData.is_admin))
+          setAutoSendEnabled(Boolean(pData.auto_send_enabled))
+          if (pData.daily_cap) setDailyCap(pData.daily_cap)
+        } catch (e) {
+          console.error('Error parsing retention preferences:', e)
         }
-      } catch (e) {
-        console.error('Error fetching retention preferences:', e)
       }
 
-      // Fetch Opt-In Public Researcher Profile Settings
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (session?.access_token) {
-          const pubRes = await fetch(`${BASE_URL}/api/profile/public-settings`, {
-            headers: { Authorization: `Bearer ${session.access_token}` }
-          })
-          if (pubRes.ok) {
-            const pubData = await pubRes.json()
-            setPublicProfileEnabled(Boolean(pubData.public_profile_enabled))
-            setPublicUsername(pubData.public_username || '')
-            setPublicBio(pubData.public_bio || '')
-          }
+      if (pubRes.status === 'fulfilled' && pubRes.value?.ok) {
+        try {
+          const pubData = await pubRes.value.json()
+          setPublicProfileEnabled(Boolean(pubData.public_profile_enabled))
+          setPublicUsername(pubData.public_username || '')
+          setPublicBio(pubData.public_bio || '')
+        } catch {
+          // quiet fallback
         }
-      } catch {
-        // quiet fallback
       }
 
-      // Fetch User Research Interests
-      try {
-        const { data: { session } } = await supabase.auth.getSession()
-        if (session?.access_token) {
-          const res = await fetch(`${BASE_URL}/api/intelligence/user-interests`, {
-            headers: { Authorization: `Bearer ${session.access_token}` }
-          })
-          if (res.ok) {
-            const intData = await res.json()
-            if (intData.interests) setUserInterests(intData.interests)
-          }
+      if (intRes.status === 'fulfilled' && intRes.value?.ok) {
+        try {
+          const intData = await intRes.value.json()
+          if (intData.interests) setUserInterests(intData.interests)
+        } catch (e) {
+          console.error('Error parsing user interests:', e)
         }
-      } catch (e) {
-        console.error('Error fetching user interests:', e)
       }
 
+      if (profileRes.status === 'rejected') {
+        console.warn('Settings profile query failed/timed out:', profileRes.reason)
+      }
     } catch (err) {
       console.error('Error loading settings:', err)
-      toast.error('Could not load account settings.')
+      toast.error('Some account settings could not be refreshed.')
     } finally {
+      hasLoadedOnceRef.current = true
       setLoading(false)
     }
-  }, [user, fetchDevices])
+  }, [fetchDevices])
 
   useEffect(() => {
+    let active = true
     window.scrollTo(0, 0)
-    if (user) {
-      fetchProfile()
+    if (userId) {
+      Promise.resolve().then(() => {
+        if (active) fetchProfile()
+      })
     } else {
       navigate('/auth')
     }
-  }, [user, navigate, fetchProfile])
+    return () => { active = false }
+  }, [userId, navigate, fetchProfile])
 
   // Save Tab 1: Profile & Identity
   const handleSaveProfile = async (e) => {

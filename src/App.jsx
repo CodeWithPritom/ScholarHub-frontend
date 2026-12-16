@@ -8,7 +8,8 @@ import React, { useState, useEffect, useCallback, Suspense, useRef } from 'react
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from './supabaseClient'
-import { ensureDeviceIsRegistered, handlePasswordResetDeviceOverride } from './utils/deviceSync'
+import { ensureDeviceIsRegistered, handlePasswordResetDeviceOverride, resetDeviceSyncCache } from './utils/deviceSync'
+import { clearWorkspaceCache } from './utils/workspaceCache'
 import { SESSION_EXPIRED_EVENT, apiFetch } from './utils/api'
 import { 
   Dna, X, CreditCard, 
@@ -435,6 +436,23 @@ function App() {
     fetchTotalMembers()
   }, [])
 
+  const setUserIfChanged = useCallback((nextUser) => {
+    setUser((prev) => {
+      if (!nextUser && !prev) return prev;
+      if (
+        prev &&
+        nextUser &&
+        prev.id === nextUser.id &&
+        prev.email === nextUser.email &&
+        prev.email_confirmed_at === nextUser.email_confirmed_at &&
+        prev.updated_at === nextUser.updated_at
+      ) {
+        return prev;
+      }
+      return nextUser;
+    });
+  }, []);
+
   // ─── Automatic Device Registration Sync (Silently evicts oldest when needed) ───
   useEffect(() => {
     if (user?.id) {
@@ -442,7 +460,7 @@ function App() {
         console.warn('[App] Silent background device sync failed:', err);
       });
     }
-  }, [user]);
+  }, [user?.id]);
 
   // ─── Auth State Listener & Profile Fetcher ───
 
@@ -482,7 +500,7 @@ function App() {
         }
 
         const validUser = authUserData.user;
-        if (isMounted) setUser(validUser);
+        if (isMounted) setUserIfChanged(validUser);
 
         // 2. Fetch profile from database (with pre-023 column fallback)
         let { data, error } = await supabase
@@ -595,11 +613,9 @@ function App() {
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user && _event === 'PASSWORD_RECOVERY') {
-        checkPasswordRecoveryOverride(session, _event);
-      }
-
       if (_event === 'SIGNED_OUT') {
+        clearWorkspaceCache();
+        resetDeviceSyncCache();
         if (isMounted) {
           setUser(null);
           setProfile(null);
@@ -611,25 +627,27 @@ function App() {
 
       if (_event === 'SIGNED_IN' || _event === 'USER_UPDATED' || _event === 'PASSWORD_RECOVERY') {
         if (session?.user) {
-          fetchAndSetProfile(session.user);
-
-          const isRecovery = window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
-          if (isRecovery) {
-            handlePasswordResetDeviceOverride(session.user.id).catch((err) => {
-              console.warn('[App] Password reset device override notice:', err);
-            });
-          } else {
-            ensureDeviceIsRegistered(session.user.id).catch((err) => {
-              console.warn('[App] Device sync failed silently:', err);
-            });
-          }
+          // Defer Supabase client/profile calls out of onAuthStateChange callback to avoid navigator.locks deadlock
+          setTimeout(() => {
+            if (!isMounted) return;
+            if (_event === 'PASSWORD_RECOVERY') {
+              checkPasswordRecoveryOverride(session, _event);
+            }
+            fetchAndSetProfile(session.user);
+            const isRecovery = window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
+            if (isRecovery) {
+              handlePasswordResetDeviceOverride(session.user.id).catch((err) => {
+                console.warn('[App] Password reset device override notice:', err);
+              });
+            }
+          }, 0);
         }
         return;
       }
 
       if (_event === 'TOKEN_REFRESHED' || _event === 'INITIAL_SESSION') {
         if (isMounted && session?.user) {
-          setUser(session.user);
+          setUserIfChanged(session.user);
         }
         return;
       }
@@ -714,7 +732,7 @@ function App() {
       clearInterval(intervalId);
       window.removeEventListener('profileUpdated', handleProfileUpdatedEvent);
     };
-  }, [])
+  }, [setUserIfChanged])
 
   useEffect(() => {
     let presenceKey = user?.id;

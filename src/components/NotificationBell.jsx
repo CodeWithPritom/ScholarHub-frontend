@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Bell,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { BASE_URL } from '../utils/api';
+import { fetchRetentionNotifications, invalidateWorkspaceCache } from '../utils/workspaceCache';
 
 const TYPE_META = {
   session: { icon: History, bg: 'bg-blue-50 text-[#315CFF] border-blue-100' },
@@ -33,20 +34,14 @@ const NotificationBell = ({ user }) => {
   const [loading, setLoading] = useState(false);
   const containerRef = useRef(null);
 
-  const fetchNotifications = useCallback(async () => {
-    if (!user?.id) return;
+  const userId = user?.id;
+
+  const fetchNotifications = useCallback(async ({ force = false } = {}) => {
+    if (!userId) return;
     try {
       setLoading(true);
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session?.access_token) return;
-
-      const res = await fetch(`${BASE_URL}/api/retention/notifications`, {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await fetchRetentionNotifications(userId, { force });
+      if (!data) return;
       setEnabled(data.enabled !== false);
       setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
     } catch {
@@ -54,13 +49,22 @@ const NotificationBell = ({ user }) => {
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [userId]);
 
   useEffect(() => {
-    fetchNotifications();
-    const handleRefresh = () => fetchNotifications();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchNotifications({ force: false });
+    });
+    const handleRefresh = () => {
+      invalidateWorkspaceCache('notifications');
+      fetchNotifications({ force: true });
+    };
     window.addEventListener('scholarhub:reminders-updated', handleRefresh);
-    return () => window.removeEventListener('scholarhub:reminders-updated', handleRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('scholarhub:reminders-updated', handleRefresh);
+    };
   }, [fetchNotifications]);
 
   // Close on click-outside or Escape

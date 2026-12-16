@@ -12,13 +12,29 @@
 
 import { toast } from 'sonner';
 import { supabase } from '../supabaseClient';
-import { BASE_URL } from './api';
+import { BASE_URL, fetchWithTimeout } from './api';
+import { getSessionAccessTokenSafe } from './workspaceCache';
 
 /** localStorage key for device ID — must match Auth.jsx and ResearchPage.jsx */
 const DEVICE_ID_KEY = 'scholarhub_device_id';
 
-/** Prevent concurrent sync attempts */
-let _syncInProgress = false;
+const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+const FRESH_LOGIN_DEDUP_MS = 3000;
+
+/** Shared in-flight promise and session cooldown cache */
+let _syncPromise = null;
+let _lastSyncedKey = '';
+let _lastSyncedAt = 0;
+let _lastFreshLoginAt = 0;
+let _lastSyncedResult = null;
+
+export function resetDeviceSyncCache() {
+  _syncPromise = null;
+  _lastSyncedKey = '';
+  _lastSyncedAt = 0;
+  _lastFreshLoginAt = 0;
+  _lastSyncedResult = null;
+}
 
 /**
  * Gets or generates a stable device ID from localStorage.
@@ -68,66 +84,101 @@ function getDeviceName() {
 export async function ensureDeviceIsRegistered(userId, options = {}) {
   if (!userId) return { synced: false, deviceId: null };
 
-  // Prevent re-entrant calls (e.g., rapid auth state changes)
-  if (_syncInProgress && !options?.freshLogin) {
-    return { synced: false, deviceId: getOrCreateDeviceId() };
-  }
-  _syncInProgress = true;
-
   const deviceId = getOrCreateDeviceId();
+  const syncKey = `${userId}:${deviceId}`;
+  const isFreshLogin = Boolean(options?.freshLogin);
+  const now = Date.now();
 
-  try {
-    const { data: { session } } = await supabase.auth.getSession();
-    const token = session?.access_token;
-    if (!token) {
-      return { synced: false, deviceId };
-    }
-
-    const res = await fetch(`${BASE_URL}/api/auth/device/sync`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        device_id: deviceId,
-        device_name: getDeviceName(),
-        fresh_login: Boolean(options?.freshLogin),
-      }),
-    });
-
-    const data = await res.json().catch(() => ({}));
-
-    if (res.status === 401 && (data?.detail?.code === 'SESSION_EVICTED' || data?.code === 'SESSION_EVICTED')) {
-      toast.info('You were signed out because your account was opened on another device.');
-      await supabase.auth.signOut().catch(() => {});
-      return { synced: false, evicted: true, deviceId };
-    }
-
-    if (!res.ok) {
-      console.warn('[DeviceSync] Server device sync notice:', data?.detail || res.status);
-      return { synced: false, deviceId };
-    }
-
-    if (data?.evicted_oldest) {
-      toast.info(
-        `Signed in on this device. Your oldest inactive session was signed out (${data?.max_devices || 2}-device limit).`
-      );
-    }
-
-    return {
-      synced: Boolean(data?.synced),
-      deviceId,
-      tier: data?.tier,
-      maxDevices: data?.max_devices,
-      evictedOldest: Boolean(data?.evicted_oldest),
-    };
-  } catch (err) {
-    console.warn('[DeviceSync] Network fallback during device sync:', err?.message || err);
-    return { synced: false, deviceId };
-  } finally {
-    _syncInProgress = false;
+  if (
+    _lastSyncedResult &&
+    _lastSyncedKey === syncKey &&
+    !isFreshLogin &&
+    now - _lastSyncedAt < SYNC_COOLDOWN_MS
+  ) {
+    return _lastSyncedResult;
   }
+
+  if (
+    _lastSyncedResult &&
+    _lastSyncedKey === syncKey &&
+    isFreshLogin &&
+    now - _lastFreshLoginAt < FRESH_LOGIN_DEDUP_MS
+  ) {
+    return _lastSyncedResult;
+  }
+
+  // Coalesce concurrent callers into one network request
+  if (_syncPromise) {
+    return _syncPromise;
+  }
+
+  _syncPromise = (async () => {
+    try {
+      const token = await getSessionAccessTokenSafe();
+      if (!token) {
+        return { synced: false, deviceId };
+      }
+
+      const res = await fetchWithTimeout(
+        `${BASE_URL}/api/auth/device/sync`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            device_id: deviceId,
+            device_name: getDeviceName(),
+            fresh_login: isFreshLogin,
+          }),
+        },
+        12000
+      );
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 401 && (data?.detail?.code === 'SESSION_EVICTED' || data?.code === 'SESSION_EVICTED')) {
+        resetDeviceSyncCache();
+        toast.info('You were signed out because your account was opened on another device.');
+        await supabase.auth.signOut().catch(() => {});
+        return { synced: false, evicted: true, deviceId };
+      }
+
+      if (!res.ok) {
+        console.warn('[DeviceSync] Server device sync notice:', data?.detail || res.status);
+        return { synced: false, deviceId };
+      }
+
+      if (data?.evicted_oldest) {
+        toast.info(
+          `Signed in on this device. Your oldest inactive session was signed out (${data?.max_devices || 2}-device limit).`
+        );
+      }
+
+      const result = {
+        synced: Boolean(data?.synced),
+        deviceId,
+        tier: data?.tier,
+        maxDevices: data?.max_devices,
+        evictedOldest: Boolean(data?.evicted_oldest),
+      };
+      if (result.synced) {
+        _lastSyncedKey = syncKey;
+        _lastSyncedAt = Date.now();
+        if (isFreshLogin) _lastFreshLoginAt = _lastSyncedAt;
+        _lastSyncedResult = result;
+      }
+      return result;
+    } catch (err) {
+      console.warn('[DeviceSync] Network fallback during device sync:', err?.message || err);
+      return { synced: false, deviceId };
+    } finally {
+      _syncPromise = null;
+    }
+  })();
+
+  return _syncPromise;
 }
 
 /**

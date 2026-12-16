@@ -23,6 +23,7 @@ import {
 import { supabase } from './supabaseClient';
 import { BASE_URL, fireSessionExpired, fireDeviceSyncError, notifyCreditsUpdated } from './utils/api';
 import { getOrCreateDeviceId, ensureDeviceIsRegistered } from './utils/deviceSync';
+import { fetchLabAccess } from './utils/workspaceCache';
 import { trackEvent } from './utils/analytics';
 import Footer from './Footer';
 import AuthModal from './AuthModal';
@@ -963,19 +964,11 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
         }
 
         // Elevate effective tier to 'pro' if member belongs to an active Paid/Partner Pro Lab
-        if (tier !== 'pro') {
+        if (tier !== 'pro' && user?.id) {
           try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.access_token) {
-              const entRes = await fetch(`${BASE_URL}/api/research-lab/access`, {
-                headers: { Authorization: `Bearer ${session.access_token}` }
-              });
-              if (entRes.ok) {
-                const entData = await entRes.json();
-                if (entData?.pro_entitlement) {
-                  tier = 'pro';
-                }
-              }
+            const entData = await fetchLabAccess(user.id);
+            if (entData?.pro_entitlement) {
+              tier = 'pro';
             }
           } catch {
             // Non-blocking fallback to personal tier
