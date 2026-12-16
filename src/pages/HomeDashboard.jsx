@@ -22,7 +22,7 @@ import DeadlineCountdown from '../components/intelligence/DeadlineCountdown';
 import SEOHead from '../components/SEOHead';
 import { supabase } from '../supabaseClient';
 import { BASE_URL } from '../utils/api';
-import { fetchLabAccess } from '../utils/workspaceCache';
+import { fetchLabAccess, fetchFamilyOverview, resolveEffectiveTier } from '../utils/workspaceCache';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
 
 const HomeDashboard = ({ user, profile, onLogout }) => {
@@ -36,6 +36,7 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
   const [savedCount, setSavedCount] = useState(0);
   const [profileSnapshot, setProfileSnapshot] = useState(null);
   const [labEntitlement, setLabEntitlement] = useState(null);
+  const [familyOverview, setFamilyOverview] = useState(null);
 
   const [newsItems, setNewsItems] = useState([]);
   const [opportunityItems, setOpportunityItems] = useState([]);
@@ -98,6 +99,9 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
           user?.id
             ? fetchLabAccess(user.id).catch(() => null)
             : Promise.resolve(null),
+          user?.id
+            ? fetchFamilyOverview(user.id).catch(() => null)
+            : Promise.resolve(null),
           fetch(`${BASE_URL}/api/intelligence/news?limit=3`, { headers: authHeader }).then((r) => (r.ok ? r.json() : null)),
           fetch(`${BASE_URL}/api/intelligence/opportunities?limit=3`, { headers: authHeader }).then((r) => (r.ok ? r.json() : null)),
         ]);
@@ -131,10 +135,13 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
           }
         }
 
-        if (Array.isArray(apiResults) && apiResults.length === 3) {
-          const [labRes, newsRes, oppRes] = apiResults;
+        if (Array.isArray(apiResults) && apiResults.length === 4) {
+          const [labRes, famRes, newsRes, oppRes] = apiResults;
           if (labRes.status === 'fulfilled' && labRes.value?.pro_entitlement) {
             setLabEntitlement(labRes.value.pro_entitlement);
+          }
+          if (famRes.status === 'fulfilled' && famRes.value) {
+            setFamilyOverview(famRes.value);
           }
           if (newsRes.status === 'fulfilled' && Array.isArray(newsRes.value?.articles)) {
             setNewsItems(newsRes.value.articles.slice(0, 3));
@@ -204,17 +211,35 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
     return `${days}d ago`;
   };
 
-  const rawTier = String(activeProfile?.user_tier || activeProfile?.tier || 'free').toLowerCase();
-  const effectiveTier = labEntitlement ? 'pro' : rawTier;
-  const isAdminUser = activeProfile?.role === 'admin' || user?.email === 'arupbhowmikpritom@gmail.com';
-  const isPaidOrLab = effectiveTier === 'starter' || effectiveTier === 'pro' || Boolean(labEntitlement) || isAdminUser;
+  const {
+    personalTier,
+    effectiveTier,
+    hasFamilyPro,
+    isPaid: isPaidOrLab,
+    familyPool,
+  } = resolveEffectiveTier({
+    profile: activeProfile,
+    user,
+    labAccess: labEntitlement ? { pro_entitlement: labEntitlement } : undefined,
+    familyOverview: familyOverview ?? undefined,
+  });
 
-  const tierMaxCredits = effectiveTier === 'pro' ? 3000 : effectiveTier === 'starter' ? 1500 : 500;
-  const computeCredits = Math.min(
-    tierMaxCredits,
-    Number(activeProfile?.compute_credits ?? tierMaxCredits)
+  const tierMaxCredits = familyPool
+    ? Number(familyPool.total_credits || 3000)
+    : effectiveTier === 'pro'
+    ? 3000
+    : effectiveTier === 'starter'
+    ? 1500
+    : 500;
+  const computeCredits = familyPool
+    ? Number(familyPool.compute_credits ?? 0)
+    : Math.min(
+        tierMaxCredits,
+        Number(activeProfile?.compute_credits ?? tierMaxCredits)
+      );
+  const quotaInfo = getQuotaResetInfo(
+    familyPool?.last_reset_date || activeProfile?.last_reset_date || user?.created_at
   );
-  const quotaInfo = getQuotaResetInfo(activeProfile?.last_reset_date || user?.created_at);
 
   const starterSearchTopic = academicField || 'systematic literature review';
   const starterAgentPrompt = `Summarize recent methodologies and open research gaps in ${academicField || 'my primary research area'}.`;
@@ -813,6 +838,8 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
                   <span>
                     {labEntitlement
                       ? `Pro Active via ${labEntitlement.lab_name}`
+                      : hasFamilyPro && personalTier !== 'pro'
+                      ? 'Family Pro Active'
                       : effectiveTier === 'pro'
                       ? 'Pro Plan Active'
                       : effectiveTier === 'starter'

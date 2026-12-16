@@ -11,6 +11,7 @@ import {
 import { supabase } from '../supabaseClient'
 import { toast } from 'sonner'
 import { BASE_URL } from '../utils/api'
+import { fetchWorkspaceEntitlements, isActiveFamilyPro } from '../utils/workspaceCache'
 import { getQuotaResetInfo } from '../utils/quotaUtils'
 import { motion, AnimatePresence } from 'framer-motion'
 import WorkspaceLayout from '../components/WorkspaceLayout'
@@ -21,7 +22,7 @@ const Profile = ({ user }) => {
   
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
-  const [tierData, setTierData] = useState({ tier: 'free', valid_until: null, isExpired: false })
+  const [tierData, setTierData] = useState({ tier: 'free', personalTier: 'free', valid_until: null, isExpired: false, hasFamilyPro: false, hasLabPro: false })
   const [profileData, setProfileData] = useState({ 
     full_name: '', 
     academic_field: '', 
@@ -190,6 +191,31 @@ const Profile = ({ user }) => {
         console.error("Error loading active subscription info:", e)
       }
 
+      const personalTier = currentTier
+      let hasFamilyPro = false
+      let hasLabPro = false
+      try {
+        const ent = await fetchWorkspaceEntitlements(user.id)
+        hasLabPro = Boolean(ent?.hasLabPro)
+        hasFamilyPro = Boolean(ent?.hasFamilyPro)
+        if (hasFamilyPro && isActiveFamilyPro(ent?.familyOverview) && ent.familyOverview.pool) {
+          computeCredits = Number(ent.familyOverview.pool.compute_credits ?? computeCredits)
+          totalCredits = Number(ent.familyOverview.pool.total_credits || 3000)
+          exportCount = Number(ent.familyOverview.pool.export_count ?? exportCount)
+          if (ent.familyOverview.pool.last_reset_date) {
+            lastResetDate = ent.familyOverview.pool.last_reset_date
+          }
+        }
+        if ((hasFamilyPro || hasLabPro) && currentTier !== 'pro') {
+          currentTier = 'pro'
+          if (!hasFamilyPro && hasLabPro) {
+            totalCredits = Math.max(totalCredits, 3000)
+          }
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+
       setProfileData({ 
         full_name: fullName, 
         academic_field: academicField || '',
@@ -208,7 +234,7 @@ const Profile = ({ user }) => {
         next_refresh_date_iso: nextRefreshIsoBackend
       })
       
-      setTierData({ tier: currentTier, valid_until: validUntil, isExpired })
+      setTierData({ tier: currentTier, personalTier, valid_until: validUntil, isExpired, hasFamilyPro, hasLabPro })
 
       if (isManualSync) {
         toast.success("Profile & credits synchronized with live server.")
@@ -503,14 +529,26 @@ const Profile = ({ user }) => {
                       ? 'bg-blue-50 text-blue-700 border-blue-200' 
                       : 'bg-slate-100 text-slate-700 border-slate-200'
                 }`}>
-                  {tierData.tier.toUpperCase()} TIER
+                  {tierData.hasFamilyPro && tierData.personalTier !== 'pro'
+                    ? 'FAMILY PRO'
+                    : tierData.hasLabPro && tierData.personalTier !== 'pro'
+                    ? 'LAB PRO'
+                    : `${tierData.tier.toUpperCase()} TIER`}
                 </span>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-5 bg-slate-50 border border-slate-200/80 rounded-2xl">
                 <div className="space-y-1">
                   <div className="text-2xl font-black text-slate-900 tracking-tight">
-                    {tierData.tier === 'pro' ? 'Pro Scholar Plan' : tierData.tier === 'starter' ? 'Starter Scholar Plan' : 'Free Scholar Plan'}
+                    {tierData.hasFamilyPro && tierData.personalTier !== 'pro'
+                      ? 'Family Pro Plan (Shared Pool)'
+                      : tierData.hasLabPro && tierData.personalTier !== 'pro'
+                      ? 'Research Lab Pro Plan'
+                      : tierData.tier === 'pro'
+                      ? 'Pro Scholar Plan'
+                      : tierData.tier === 'starter'
+                      ? 'Starter Scholar Plan'
+                      : 'Free Scholar Plan'}
                   </div>
                   <div className="text-xs font-medium text-slate-600">
                     {tierData.isExpired ? (

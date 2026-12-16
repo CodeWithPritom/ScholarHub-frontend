@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import DeadlineCountdown from './DeadlineCountdown';
+import { resolveEffectiveTier } from '../../utils/workspaceCache';
 
 const TYPE_STYLES = {
   scholarship: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -55,11 +56,9 @@ const OpportunityCard = ({
     tags = []
   } = opportunity;
 
-  // Respect server-authoritative gating (which accounts for Starter, Pro, Lab Pro, & Admins)
-  const localRole = String(profile?.role || user?.role || '').toLowerCase();
-  const localTier = String(profile?.user_tier || user?.user_tier || 'free').toLowerCase();
-  const localPrivileged = localRole === 'admin' || ['starter', 'pro', 'lab', 'lab_pro', 'partner_pro'].includes(localTier);
-  const hasFullAccess = is_apply_gated === false || localPrivileged;
+  // Respect server-authoritative gating + Family/Lab Pro parity (Starter, Pro, Family Pro, Lab Pro, Admins)
+  const { isPaid } = resolveEffectiveTier({ profile, user });
+  const hasFullAccess = is_apply_gated === false || isPaid;
 
   const normType = (opportunity_type || 'scholarship').toLowerCase();
   const typeLabel = TYPE_LABELS[normType] || 'Grant Opportunity';

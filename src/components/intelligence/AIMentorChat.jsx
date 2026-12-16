@@ -3,6 +3,7 @@ import { Bot, Send, X, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConversionWall from './ConversionWall';
 import { BASE_URL } from '../../utils/api';
+import { resolveEffectiveTier } from '../../utils/workspaceCache';
 import { supabase } from '../../supabaseClient';
 
 const AIMentorChat = ({ lessonTitle, lessonContent, user, profile, isOpen, onClose }) => {
@@ -31,10 +32,8 @@ const AIMentorChat = ({ lessonTitle, lessonContent, user, profile, isOpen, onClo
 
   if (!isOpen) return null;
 
-  const userTier = (profile?.user_tier || user?.user_tier || 'free').toLowerCase();
-  const role = (profile?.role || user?.role || 'user').toLowerCase();
-  const email = (user?.email || '').toLowerCase();
-  const isPro = user && (userTier === 'pro' || role === 'admin' || email === 'arupbhowmikpritom@gmail.com');
+  const { isPro: resolvedPro } = resolveEffectiveTier({ profile, user });
+  const isPro = Boolean(user && resolvedPro);
 
   const handleSend = async (e) => {
     e.preventDefault();

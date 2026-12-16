@@ -9,7 +9,7 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import logo from '../assets/images/logo.png';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
-import { fetchLabAccess, fetchFamilyOverview } from '../utils/workspaceCache';
+import { fetchLabAccess, fetchFamilyOverview, isActiveFamilyPro } from '../utils/workspaceCache';
 import { fetchActivePromo, isPromoEligibleForTier } from '../utils/promoOffers';
 
 const EXPLORE_PATHS = ['/opportunities', '/datasets', '/news', '/academy', '/trials'];
@@ -312,11 +312,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
         if (famRes.status === 'fulfilled' && famRes.value) {
           const fData = famRes.value;
           setFamilyOverview(fData);
-          const isActivePoolMember =
-            fData?.in_group &&
-            fData?.group?.owner_is_pro &&
-            fData?.group?.my_status === 'active' &&
-            fData?.pool;
+          const isActivePoolMember = isActiveFamilyPro(fData);
           familyPoolRef.current = isActivePoolMember ? fData : null;
         }
         fetchCreditsRef.current();
@@ -605,7 +601,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
                 {!collapsed && (
                   <div className="flex items-center justify-between pb-1 border-b border-slate-100">
                     <span className="text-xs font-semibold text-slate-500">
-                      {familyOverview?.in_group && familyOverview?.group?.owner_is_pro && familyOverview?.group?.my_status === 'active'
+                      {isActiveFamilyPro(familyOverview)
                         ? 'Shared Family Pool'
                         : labProEntitlement
                         ? `Pro via ${labProEntitlement.lab_name}`
@@ -716,7 +712,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
                 </div>
 
                 {/* Persistent Upgrade Plan CTA for Free / Starter Users */}
-                {!isAdminUser && !labProEntitlement && (userTier === 'free' || userTier === 'starter') && (() => {
+                {!isAdminUser && !labProEntitlement && !isActiveFamilyPro(familyOverview) && (userTier === 'free' || userTier === 'starter') && (() => {
                   const isLowCredits = (computeCredits / Math.max(1, totalCredits)) <= 0.2;
                   const promoEligible = isPromoEligibleForTier(activePromo, userTier, isAdminUser);
                   const upgradeTo = promoEligible && activePromo?.code

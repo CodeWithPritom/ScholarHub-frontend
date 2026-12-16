@@ -15,6 +15,7 @@ import { deriveCleanShareTitle } from '../utils/shareUtils';
 import { getOrCreateDeviceId } from '../utils/deviceSync';
 import { trackEvent } from '../utils/analytics';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
+import { fetchWorkspaceEntitlements, resolveEffectiveTier } from '../utils/workspaceCache';
 import WorkspaceLayout from '../components/WorkspaceLayout';
 import SEOHead from '../components/SEOHead';
 import mermaid from 'mermaid';
@@ -935,18 +936,49 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
   const navigate = useNavigate();
 
   const [profile, setProfile] = useState(propProfile || null);
+  const [entitlements, setEntitlements] = useState({ labAccess: null, familyOverview: null });
 
   useEffect(() => {
     if (propProfile) {
       setProfile(propProfile);
     } else if (user?.id) {
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle().then(({ data }) => {
-        if (data) setProfile(data);
+        if (data) setProfile((prev) => ({ ...(prev || {}), ...data }));
       });
     }
   }, [propProfile, user]);
 
-  const userTier = (profile?.tier || profile?.user_tier || 'free').toLowerCase();
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) return undefined;
+    let cancelled = false;
+    const syncEnt = async ({ force = false } = {}) => {
+      try {
+        const res = await fetchWorkspaceEntitlements(uid, { force });
+        if (!cancelled && res) {
+          setEntitlements({ labAccess: res.labAccess || null, familyOverview: res.familyOverview || null });
+        }
+      } catch {
+        // Non-blocking
+      }
+    };
+    syncEnt({ force: false });
+    const onRefresh = () => syncEnt({ force: true });
+    window.addEventListener('scholarhub:family-updated', onRefresh);
+    window.addEventListener('scholarhub:lab-access-updated', onRefresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('scholarhub:family-updated', onRefresh);
+      window.removeEventListener('scholarhub:lab-access-updated', onRefresh);
+    };
+  }, [user?.id]);
+
+  const userTier = resolveEffectiveTier({
+    profile,
+    user,
+    labAccess: entitlements.labAccess,
+    familyOverview: entitlements.familyOverview,
+  }).effectiveTier;
   const maxComputeAccess = useMemo(() => {
     if (userTier === 'pro' || userTier === 'lifetime') return 'deep';
     if (userTier === 'starter') return 'advanced';
@@ -1386,7 +1418,7 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           .eq('id', user.id)
           .maybeSingle();
         if (!error && data) {
-          setProfile(data);
+          setProfile((prev) => ({ ...(prev || {}), ...data }));
           setExportCount(data.export_count || 0);
         }
       } catch (err) {
@@ -1407,7 +1439,12 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       if (error || !data) throw error || new Error("Failed to fetch profile");
       
       const currentCount = data.export_count || 0;
-      const tier = (data.user_tier || 'free').toLowerCase();
+      const tier = resolveEffectiveTier({
+        profile: { ...(profile || {}), user_tier: data.user_tier || 'free' },
+        user,
+        labAccess: entitlements.labAccess,
+        familyOverview: entitlements.familyOverview,
+      }).effectiveTier;
       const limit = tier === 'pro' ? 100 : tier === 'starter' ? 50 : 10;
       
       if (currentCount >= limit) {

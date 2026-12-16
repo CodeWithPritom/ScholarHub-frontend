@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { formatMarkdown } from '../utils/formatters'
 import { supabase } from '../supabaseClient'
+import { fetchWorkspaceEntitlements } from '../utils/workspaceCache'
 import {
   ArrowLeft, Printer, Download, FileText, Sparkles,
   Database, Dna
@@ -35,7 +36,15 @@ const AIReport = () => {
             .eq('id', session.user.id)
             .maybeSingle()
           if (profData && profData.user_tier) {
-            setUserTier(profData.user_tier.toLowerCase())
+            let resolved = profData.user_tier.toLowerCase()
+            if (resolved !== 'pro') {
+              const ent = await fetchWorkspaceEntitlements(session.user.id).catch(() => null)
+              if (ent?.hasLabPro || ent?.hasFamilyPro) resolved = 'pro'
+            }
+            setUserTier(resolved)
+          } else {
+            const ent = await fetchWorkspaceEntitlements(session.user.id).catch(() => null)
+            if (ent?.hasLabPro || ent?.hasFamilyPro) setUserTier('pro')
           }
         }
       } catch (err) {

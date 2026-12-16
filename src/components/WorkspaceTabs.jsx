@@ -4,14 +4,14 @@ import { User, Menu, ChevronDown, ShieldAlert, MessageCircle, LogOut, HelpCircle
 import NotificationBell from './NotificationBell';
 import GiftOfferPopover from './GiftOfferPopover';
 import { fetchActivePromo, isPromoEligibleForTier } from '../utils/promoOffers';
-import { fetchLabAccess } from '../utils/workspaceCache';
+import { fetchWorkspaceEntitlements, resolveEffectiveTier } from '../utils/workspaceCache';
 
 const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPageGuide = false, onOpenPageGuide }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activePromo, setActivePromo] = useState(null);
-  const [labProEntitlement, setLabProEntitlement] = useState(null);
+  const [entitlements, setEntitlements] = useState({ labAccess: null, familyOverview: null });
 
   useEffect(() => {
     let active = true;
@@ -29,22 +29,27 @@ const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPage
     const uid = user?.id;
     if (!uid) return undefined;
     let cancelled = false;
-    const checkLab = async ({ force = false } = {}) => {
+    const syncEntitlements = async ({ force = false } = {}) => {
       try {
-        const data = await fetchLabAccess(uid, { force });
-        if (!cancelled && data) {
-          setLabProEntitlement(data?.pro_entitlement || null);
+        const res = await fetchWorkspaceEntitlements(uid, { force });
+        if (!cancelled && res) {
+          setEntitlements({
+            labAccess: res.labAccess || null,
+            familyOverview: res.familyOverview || null,
+          });
         }
       } catch {
         // non-blocking
       }
     };
-    checkLab({ force: false });
-    const onRefreshLab = () => checkLab({ force: true });
-    window.addEventListener('scholarhub:lab-access-updated', onRefreshLab);
+    syncEntitlements({ force: false });
+    const onRefresh = () => syncEntitlements({ force: true });
+    window.addEventListener('scholarhub:lab-access-updated', onRefresh);
+    window.addEventListener('scholarhub:family-updated', onRefresh);
     return () => {
       cancelled = true;
-      window.removeEventListener('scholarhub:lab-access-updated', onRefreshLab);
+      window.removeEventListener('scholarhub:lab-access-updated', onRefresh);
+      window.removeEventListener('scholarhub:family-updated', onRefresh);
     };
   }, [user?.id]);
 
@@ -71,9 +76,18 @@ const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPage
   };
 
   const redirectParam = encodeURIComponent(`${location.pathname}${location.search || ''}`);
-  const rawTier = String(profile?.user_tier || profile?.tier || 'free').toLowerCase();
-  const isAdmin = profile?.role === 'admin' || user?.email === 'arupbhowmikpritom@gmail.com';
-  const effectiveTier = labProEntitlement ? 'pro' : rawTier;
+  const {
+    personalTier,
+    effectiveTier,
+    hasFamilyPro,
+    hasLabPro,
+    isAdmin,
+  } = resolveEffectiveTier({
+    profile,
+    user,
+    labAccess: entitlements.labAccess,
+    familyOverview: entitlements.familyOverview,
+  });
   const showGiftPill = Boolean(user) && isPromoEligibleForTier(activePromo, effectiveTier, isAdmin);
   const pricingHref = showGiftPill && activePromo?.code
     ? `/pricing?coupon=${encodeURIComponent(activePromo.code)}`
@@ -125,7 +139,15 @@ const WorkspaceTabs = memo(({ user, profile, onLogout, toggleMobileMenu, hasPage
         {user && (isAdmin || effectiveTier === 'pro') && (
           <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
             <ShieldCheck size={13} />
-            <span>{labProEntitlement ? 'Lab Pro' : isAdmin ? 'Admin' : 'Pro'}</span>
+            <span>
+              {hasFamilyPro && personalTier !== 'pro'
+                ? 'Family Pro'
+                : hasLabPro
+                ? 'Lab Pro'
+                : isAdmin
+                ? 'Admin'
+                : 'Pro'}
+            </span>
           </span>
         )}
 

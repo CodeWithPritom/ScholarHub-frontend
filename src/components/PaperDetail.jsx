@@ -12,6 +12,7 @@ import {
 } from '../utils/citationUtils'
 import { formatAbstract } from '../utils/formatters'
 import { BASE_URL, apiFetch } from '../utils/api'
+import { resolveEffectiveTier } from '../utils/workspaceCache'
 import { buildShareUrl } from '../utils/shareUtils'
 import {
   isSafeHttpUrl,
@@ -158,13 +159,7 @@ const PaperDetailContent = ({ pmid, user, profile }) => {
   const [breakdownError, setBreakdownError] = useState('')
   const [breakdownOpen, setBreakdownOpen] = useState(true)
 
-  const rawTier = (
-    profile?.effective_tier ||
-    profile?.user_tier ||
-    profile?.tier ||
-    'free'
-  ).toLowerCase()
-  const userTier = (profile?.lab_pro_active || profile?.lab_pro_entitlement?.active) ? 'pro' : rawTier
+  const userTier = resolveEffectiveTier({ profile }).effectiveTier
   const isFreeTier = userTier === 'free'
 
   // Close Share dropdown on outside click or Escape

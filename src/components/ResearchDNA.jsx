@@ -1,9 +1,10 @@
 import React from 'react';
 import { Dna, Sparkles, TrendingUp, BookOpen, Layers, Award, ShieldCheck, Target } from 'lucide-react';
+import { resolveEffectiveTier } from '../utils/workspaceCache';
 
 const ResearchDNA = ({ profile, user }) => {
   const academicField = profile?.academic_field || 'General Research';
-  const userTier = (profile?.user_tier || 'free').toUpperCase();
+  const userTier = resolveEffectiveTier({ profile, user }).effectiveTier.toUpperCase();
 
   // Dynamic DNA metrics based on profile field and activity
   const dominantTopics = [

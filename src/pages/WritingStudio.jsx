@@ -28,6 +28,7 @@ import SocialShareButtons from '../components/SocialShareButtons';
 import { downloadWritingScoreCardPng } from '../utils/scoreCardCanvas';
 import { supabase } from '../supabaseClient';
 import { BASE_URL, fetchWithTimeout } from '../utils/api';
+import { resolveEffectiveTier } from '../utils/workspaceCache';
 import { trackEvent } from '../utils/analytics';
 import { buildShareUrl } from '../utils/shareUtils';
 
@@ -158,7 +159,8 @@ const WritingStudio = ({ user, profile, onLogout }) => {
   };
 
   const wordCount = useMemo(() => countWords(draftText), [draftText]);
-  const isPaid = Boolean(limits?.is_paid);
+  const resolvedTier = resolveEffectiveTier({ profile, user });
+  const isPaid = Boolean(limits?.is_paid) || resolvedTier.isPaid;
 
   const getAuthHeaders = useCallback(async () => {
     const {
@@ -185,6 +187,12 @@ const WritingStudio = ({ user, profile, onLogout }) => {
 
   useEffect(() => {
     fetchLimits();
+    window.addEventListener('scholarhub:family-updated', fetchLimits);
+    window.addEventListener('scholarhub:lab-access-updated', fetchLimits);
+    return () => {
+      window.removeEventListener('scholarhub:family-updated', fetchLimits);
+      window.removeEventListener('scholarhub:lab-access-updated', fetchLimits);
+    };
   }, [fetchLimits]);
 
   const runAiDetect = useCallback(
@@ -534,7 +542,9 @@ const WritingStudio = ({ user, profile, onLogout }) => {
             <div className="bg-white border border-[#E5E5DF] rounded-2xl px-4 py-2.5 text-xs flex items-center gap-3 shrink-0 shadow-2xs">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
-                  {isPaid ? `${String(limits.tier || 'Paid').toUpperCase()} · Fair-Use Included` : 'Free Plan'}
+                  {isPaid
+                    ? `${resolvedTier.hasFamilyPro && resolvedTier.personalTier !== 'pro' ? 'FAMILY PRO' : String(limits.tier || resolvedTier.effectiveTier || 'Paid').toUpperCase()} · Fair-Use Included`
+                    : 'Free Plan'}
                 </span>
                 <span className="font-bold text-[#171717]">
                   Checks up to {limits.check_max_words?.toLocaleString()} words · Polish {limits.polish_max_words?.toLocaleString()}w

@@ -23,7 +23,10 @@ import {
 import { supabase } from './supabaseClient';
 import { BASE_URL, fireSessionExpired, fireDeviceSyncError, notifyCreditsUpdated } from './utils/api';
 import { getOrCreateDeviceId, ensureDeviceIsRegistered } from './utils/deviceSync';
-import { fetchLabAccess } from './utils/workspaceCache';
+import {
+  fetchWorkspaceEntitlements,
+  resolveEffectiveTier,
+} from './utils/workspaceCache';
 import { trackEvent } from './utils/analytics';
 import Footer from './Footer';
 import AuthModal from './AuthModal';
@@ -622,7 +625,10 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     setShowAuditDropdown(false);
     if (!selectedPapers || selectedPapers.length === 0) return;
 
-    const effectiveTier = (userTier || profile?.tier || profile?.current_tier || 'free').toLowerCase();
+    const resolvedProfileTier = resolveEffectiveTier({ profile, user }).effectiveTier;
+    const effectiveTier = (userTier === 'pro' || resolvedProfileTier === 'pro')
+      ? 'pro'
+      : (userTier || resolvedProfileTier || 'free').toLowerCase();
     if (mode === 'report' && effectiveTier !== 'starter' && effectiveTier !== 'pro') {
       setStarterUnlockModalOpen(true);
       toast.info("Full Research Report generation is reserved for Starter and Pro members.");
@@ -963,11 +969,11 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
           console.error("Error fetching subscription expiry:", subErr);
         }
 
-        // Elevate effective tier to 'pro' if member belongs to an active Paid/Partner Pro Lab
+        // Elevate effective tier to 'pro' if member belongs to an active Paid/Partner Pro Lab OR Family Share Pool
         if (tier !== 'pro' && user?.id) {
           try {
-            const entData = await fetchLabAccess(user.id);
-            if (entData?.pro_entitlement) {
+            const ent = await fetchWorkspaceEntitlements(user.id);
+            if (ent?.hasLabPro || ent?.hasFamilyPro || profile?.has_family_pro || profile?.has_lab_pro) {
               tier = 'pro';
             }
           } catch {
@@ -985,11 +991,26 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
         const metadata = user?.user_metadata || {};
         const field = metadata.academicField || metadata.academic_field || '';
 
-        setUserTier('free');
+        const fallbackResolved = resolveEffectiveTier({ profile, user }).effectiveTier;
+        setUserTier(fallbackResolved || 'free');
         setAcademicField(field);
       }
     };
     getTierAndProfile();
+
+    const onRefreshEntitlements = async () => {
+      if (!user?.id) return;
+      try {
+        const ent = await fetchWorkspaceEntitlements(user.id, { force: true });
+        if (ent?.hasLabPro || ent?.hasFamilyPro) {
+          setUserTier('pro');
+        }
+      } catch {
+        // non-blocking
+      }
+    };
+    window.addEventListener('scholarhub:family-updated', onRefreshEntitlements);
+    window.addEventListener('scholarhub:lab-access-updated', onRefreshEntitlements);
 
     fetchUserDashboardStats();
 
@@ -998,8 +1019,12 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       getTierAndProfile();
     }, 5 * 60 * 1000);
 
-    return () => clearInterval(intervalId);
-  }, [user, navigate]);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('scholarhub:family-updated', onRefreshEntitlements);
+      window.removeEventListener('scholarhub:lab-access-updated', onRefreshEntitlements);
+    };
+  }, [user, profile?.effective_tier, profile?.has_family_pro, profile?.has_lab_pro, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

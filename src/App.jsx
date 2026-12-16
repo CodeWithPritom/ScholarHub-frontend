@@ -9,7 +9,11 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams, u
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from './supabaseClient'
 import { ensureDeviceIsRegistered, handlePasswordResetDeviceOverride, resetDeviceSyncCache } from './utils/deviceSync'
-import { clearWorkspaceCache } from './utils/workspaceCache'
+import {
+  clearWorkspaceCache,
+  fetchWorkspaceEntitlements,
+  resolveEffectiveTier,
+} from './utils/workspaceCache'
 import { SESSION_EXPIRED_EVENT, apiFetch } from './utils/api'
 import { 
   Dna, X, CreditCard, 
@@ -399,6 +403,29 @@ function App() {
   const initialLoadComplete = useRef(false)
   const isInitialLoad = useRef(true)
   const userRef = useRef(user)
+  const entitlementsRef = useRef({ labAccess: null, familyOverview: null })
+
+  const applyEntitlementsToProfile = useCallback((baseProfile, userObj, ent = entitlementsRef.current) => {
+    if (!baseProfile) return baseProfile
+    const resolved = resolveEffectiveTier({
+      profile: { ...baseProfile, personal_tier: baseProfile.user_tier || baseProfile.tier || 'free' },
+      user: userObj,
+      labAccess: ent?.labAccess,
+      familyOverview: ent?.familyOverview,
+    })
+    return {
+      ...baseProfile,
+      personal_tier: resolved.personalTier,
+      effective_tier: resolved.effectiveTier,
+      has_family_pro: resolved.hasFamilyPro,
+      family_group_name: resolved.familyGroupName,
+      family_is_owner: resolved.familyIsOwner,
+      family_pool: resolved.familyPool,
+      has_lab_pro: resolved.hasLabPro,
+      lab_pro_active: resolved.hasLabPro,
+      lab_pro_entitlement: ent?.labAccess?.pro_entitlement || null,
+    }
+  }, [])
 
   useEffect(() => {
     userRef.current = user;
@@ -461,6 +488,38 @@ function App() {
       });
     }
   }, [user?.id]);
+
+  // ─── Global Shared Family / Lab Pro Parity Enrichment (Zero extra requests via workspaceCache) ───
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) {
+      entitlementsRef.current = { labAccess: null, familyOverview: null };
+      return undefined;
+    }
+    let cancelled = false;
+    const syncEntitlements = async ({ force = false } = {}) => {
+      try {
+        const ent = await fetchWorkspaceEntitlements(uid, { force });
+        if (cancelled) return;
+        entitlementsRef.current = {
+          labAccess: ent.labAccess,
+          familyOverview: ent.familyOverview,
+        };
+        setProfile((prev) => (prev ? applyEntitlementsToProfile(prev, userRef.current, entitlementsRef.current) : prev));
+      } catch {
+        // Non-blocking
+      }
+    };
+    syncEntitlements({ force: false });
+    const onEntitlementUpdate = () => syncEntitlements({ force: true });
+    window.addEventListener('scholarhub:family-updated', onEntitlementUpdate);
+    window.addEventListener('scholarhub:lab-access-updated', onEntitlementUpdate);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('scholarhub:family-updated', onEntitlementUpdate);
+      window.removeEventListener('scholarhub:lab-access-updated', onEntitlementUpdate);
+    };
+  }, [user?.id, applyEntitlementsToProfile]);
 
   // ─── Auth State Listener & Profile Fetcher ───
 
@@ -549,7 +608,7 @@ function App() {
         }
 
         if (isMounted) {
-          const finalProfile = {
+          const finalProfile = applyEntitlementsToProfile({
             ...(data || {}),
             user_tier: resolvedTier,
             tier: resolvedTier,
@@ -557,7 +616,7 @@ function App() {
             full_name: data?.full_name || validUser?.user_metadata?.full_name || '',
             academic_field: data?.academic_field || validUser?.user_metadata?.academic_field || '',
             status: data?.status || validUser?.user_metadata?.academic_status || ''
-          };
+          }, validUser);
 
           setNeedsOnboarding(!profileIsValid);
           setProfile(finalProfile);
@@ -616,6 +675,7 @@ function App() {
       if (_event === 'SIGNED_OUT') {
         clearWorkspaceCache();
         resetDeviceSyncCache();
+        entitlementsRef.current = { labAccess: null, familyOverview: null };
         if (isMounted) {
           setUser(null);
           setProfile(null);
@@ -712,11 +772,11 @@ function App() {
             const profileIsValid = !error && data && !isMissing(data.full_name) && !isMissing(data.academic_field);
 
             setNeedsOnboarding(!profileIsValid);
-            setProfile({
+            setProfile(applyEntitlementsToProfile({
               ...(data || {}),
               user_tier: resolvedTier,
               tier: resolvedTier
-            });
+            }, sessionUser));
             setIsAdmin(data?.role === 'admin' || isFounder);
           } catch (e) {
             console.error('[App] Background profile re-sync error:', e);

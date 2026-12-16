@@ -10,6 +10,7 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import { BASE_URL } from '../utils/api';
 import { buildShareUrl } from '../utils/shareUtils';
+import { resolveEffectiveTier } from '../utils/workspaceCache';
 import { ProfessorOutreachModal } from '../components/dna/ProfessorOutreachModal';
 
 const COLOR_PALETTE = [
@@ -107,7 +108,10 @@ export default function ResearchDNAPage({ user, profile, onLogout }) {
   }, [user?.id, profile]);
 
   const academicField = userProfile?.academic_field || profile?.academic_field || 'Academic Research';
-  const userTier = (userProfile?.user_tier || profile?.user_tier || 'free').toUpperCase();
+  const userTier = resolveEffectiveTier({
+    profile: userProfile ? { ...profile, ...userProfile } : profile,
+    user,
+  }).effectiveTier.toUpperCase();
   const userName = userProfile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Researcher';
 
   // ─── 1. REAL QUARTILE BREAKDOWN (Q1–Q4 from saved paper metadata) ───

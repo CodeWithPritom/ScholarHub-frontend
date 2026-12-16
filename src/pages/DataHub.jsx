@@ -25,6 +25,7 @@ import DatasetFilterBar from '../components/datasets/DatasetFilterBar';
 import DatasetAiModal from '../components/datasets/DatasetAiModal';
 import DatasetCodeModal from '../components/datasets/DatasetCodeModal';
 import { BASE_URL } from '../utils/api';
+import { resolveEffectiveTier } from '../utils/workspaceCache';
 
 // ─── Trending discovery pills ───
 const TRENDING_PILLS = [
@@ -77,8 +78,8 @@ const DataHub = ({ user, profile, onLogout }) => {
   // Saved dataset keys in Supabase bookmarks ("dataset:<id>")
   const [savedDatasetKeys, setSavedDatasetKeys] = useState(() => new Set());
 
-  // User tier
-  const userTier = profile?.user_tier || profile?.tier || (user ? 'free' : 'guest');
+  // User tier (includes Lab Pro & Family Share Pro parity)
+  const userTier = user ? resolveEffectiveTier({ profile, user }).effectiveTier : 'guest';
 
   // ─── Fetch Saved Datasets & Trending on Mount ───
   const fetchTrending = useCallback(async () => {
