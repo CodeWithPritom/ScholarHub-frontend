@@ -22,6 +22,47 @@ import { RetentionDigestPanel } from '../components/admin/RetentionDigestPanel'
 import { LiveSystemHealthPanel } from '../components/admin/LiveSystemHealthPanel'
 import { AdminAuditLogPanel } from '../components/admin/AdminAuditLogPanel'
 import { ContentStudioManager } from '../components/admin/ContentStudioManager'
+import { AILiveQuotasAndOpsBrief } from '../components/admin/AILiveQuotasAndOpsBrief'
+import { AIProviderVaultPanel } from '../components/admin/AIProviderVaultPanel'
+import { AIFeatureRoutingMatrix } from '../components/admin/AIFeatureRoutingMatrix'
+
+const AIControlCenterTabs = ({ apiFetch, aiSubTab, setAiSubTab, onOpenAuditLog }) => {
+  const [vaultProviders, setVaultProviders] = useState([])
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 w-fit shadow-xs">
+          {[
+            { id: 'costs', label: 'Live Quotas & Costs' },
+            { id: 'resolver', label: 'Provider Vault & Test' },
+            { id: 'gateway', label: 'Feature & 3-Tier Routing' },
+          ].map(st => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setAiSubTab(st.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                aiSubTab === st.id ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={onOpenAuditLog}
+          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+        >
+          View Audit Log →
+        </button>
+      </div>
+      {aiSubTab === 'costs' && <AILiveQuotasAndOpsBrief apiFetch={apiFetch} />}
+      {aiSubTab === 'resolver' && <AIProviderVaultPanel apiFetch={apiFetch} onProvidersChanged={setVaultProviders} />}
+      {aiSubTab === 'gateway' && <AIFeatureRoutingMatrix apiFetch={apiFetch} providers={vaultProviders} />}
+    </div>
+  )
+}
 
 // Status Badge Component
 const StatusBadge = ({ status }) => {
@@ -2448,29 +2489,12 @@ export default function AdminPanel({ user, profile, liveUsersCount = 1, defaultT
           )}
 
           {activeTab === 'ai_routing' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 w-fit shadow-xs">
-                {[
-                  { id: 'costs', label: 'API & Cost Center' },
-                  { id: 'resolver', label: 'AI Resolver Engine' },
-                  { id: 'gateway', label: 'Universal AI Gateway' },
-                ].map(st => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setAiSubTab(st.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                      aiSubTab === st.id ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-              {aiSubTab === 'costs' && <APICostObservability apiFetch={apiFetch} />}
-              {aiSubTab === 'resolver' && <AIRoutingSettings authToken={authToken} apiFetch={apiFetch} />}
-              {aiSubTab === 'gateway' && <AIGatewaySettings apiFetch={apiFetch} />}
-            </div>
+            <AIControlCenterTabs
+              apiFetch={apiFetch}
+              aiSubTab={aiSubTab}
+              setAiSubTab={setAiSubTab}
+              onOpenAuditLog={() => setActiveTab('audit_logs')}
+            />
           )}
 
           {activeTab === 'system_health' && (

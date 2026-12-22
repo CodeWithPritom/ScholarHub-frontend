@@ -19,6 +19,11 @@ import {
   Building2,
   Share2,
   Download,
+  PanelRightClose,
+  PanelRightOpen,
+  Cpu,
+  Quote,
+  BookMarked,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import WorkspaceLayout from '../components/WorkspaceLayout';
@@ -52,6 +57,25 @@ const TABS = [
     icon: Wand2,
   },
 ];
+
+const SOURCE_COLORS = [
+  { bg: 'bg-rose-100/90', border: 'border-rose-400', text: 'text-rose-900', dot: 'bg-rose-500', badge: 'bg-rose-600 text-white', soft: 'bg-rose-50 border-rose-200' },
+  { bg: 'bg-amber-100/90', border: 'border-amber-400', text: 'text-amber-900', dot: 'bg-amber-500', badge: 'bg-amber-600 text-white', soft: 'bg-amber-50 border-amber-200' },
+  { bg: 'bg-sky-100/90', border: 'border-sky-400', text: 'text-sky-900', dot: 'bg-sky-500', badge: 'bg-sky-600 text-white', soft: 'bg-sky-50 border-sky-200' },
+  { bg: 'bg-violet-100/90', border: 'border-violet-400', text: 'text-violet-900', dot: 'bg-violet-500', badge: 'bg-violet-600 text-white', soft: 'bg-violet-50 border-violet-200' },
+  { bg: 'bg-teal-100/90', border: 'border-teal-400', text: 'text-teal-900', dot: 'bg-teal-500', badge: 'bg-teal-600 text-white', soft: 'bg-teal-50 border-teal-200' },
+  { bg: 'bg-orange-100/90', border: 'border-orange-400', text: 'text-orange-900', dot: 'bg-orange-500', badge: 'bg-orange-600 text-white', soft: 'bg-orange-50 border-orange-200' },
+  { bg: 'bg-indigo-100/90', border: 'border-indigo-400', text: 'text-indigo-900', dot: 'bg-indigo-500', badge: 'bg-indigo-600 text-white', soft: 'bg-indigo-50 border-indigo-200' },
+  { bg: 'bg-fuchsia-100/90', border: 'border-fuchsia-400', text: 'text-fuchsia-900', dot: 'bg-fuchsia-500', badge: 'bg-fuchsia-600 text-white', soft: 'bg-fuchsia-50 border-fuchsia-200' },
+];
+
+const getSourceColor = (sourceId) => SOURCE_COLORS[(Math.max(1, Number(sourceId || 1)) - 1) % SOURCE_COLORS.length];
+
+const formatMatchType = (t) => {
+  if (t === 'exact') return 'Exact';
+  if (t === 'near_exact') return 'Near-Exact';
+  return 'Paraphrased';
+};
 
 const TONE_PRESETS = [
   {
@@ -116,6 +140,10 @@ const WritingStudio = ({ user, profile, onLogout }) => {
   const [selectedSentence, setSelectedSentence] = useState(null);
   const [sentenceFixResult, setSentenceFixResult] = useState(null);
   const [origResult, setOrigResult] = useState(null);
+  const [excludeQuotes, setExcludeQuotes] = useState(true);
+  const [excludeBibliography, setExcludeBibliography] = useState(true);
+  const [activeSourceFilter, setActiveSourceFilter] = useState(null);
+  const [sourcesPanelOpen, setSourcesPanelOpen] = useState(true);
   const [polishResult, setPolishResult] = useState(null);
   const [exportingWord, setExportingWord] = useState(false);
   const [shareLabOpen, setShareLabOpen] = useState(false);
@@ -244,30 +272,42 @@ const WritingStudio = ({ user, profile, onLogout }) => {
     }
   }, [location.state]);
 
-  const runOriginalityCheck = async () => {
-    if (countWords(draftText) < 12) {
-      toast.warning('Please enter at least 12 words to check originality and citations.');
-      return;
-    }
-    setLoadingOrig(true);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetchWithTimeout(`${BASE_URL}/api/writing-studio/originality-check`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ text: draftText, active_sources: activeSources }),
-      }, 60000);
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || 'Could not run Originality & Citation check.');
-      trackEvent('writing_check', 'writing_studio', 'originality', 1);
-      setOrigResult(data);
-      if (data.limits) setLimits(data.limits);
-    } catch (err) {
-      toast.error(err.message || 'Originality check failed.');
-    } finally {
-      setLoadingOrig(false);
-    }
-  };
+  const runOriginalityCheck = useCallback(
+    async (overrides = {}) => {
+      if (countWords(draftText) < 12) {
+        toast.warning('Please enter at least 12 words to check originality and citations.');
+        return;
+      }
+      const nextExcludeQuotes = overrides.excludeQuotes ?? excludeQuotes;
+      const nextExcludeBib = overrides.excludeBibliography ?? excludeBibliography;
+      setLoadingOrig(true);
+      setActiveSourceFilter(null);
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetchWithTimeout(`${BASE_URL}/api/writing-studio/originality-check`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            text: draftText,
+            active_sources: activeSources,
+            exclude_quotes: Boolean(nextExcludeQuotes),
+            exclude_bibliography: Boolean(nextExcludeBib),
+          }),
+        }, 60000);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'Could not run Originality & Citation check.');
+        trackEvent('writing_check', 'writing_studio', 'originality', 1);
+        setOrigResult(data);
+        setSourcesPanelOpen(true);
+        if (data.limits) setLimits(data.limits);
+      } catch (err) {
+        toast.error(err.message || 'Originality check failed.');
+      } finally {
+        setLoadingOrig(false);
+      }
+    },
+    [draftText, activeSources, excludeQuotes, excludeBibliography, getAuthHeaders]
+  );
 
   const runFullPolish = async () => {
     if (countWords(draftText) < 5) {
@@ -313,6 +353,8 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         index: sentenceObj.index,
         original: sentenceObj.text,
         raw_original: sentenceObj.raw_text || sentenceObj.text,
+        start: sentenceObj.start,
+        end: sentenceObj.end,
         ...data,
       });
       if (data.limits) setLimits(data.limits);
@@ -325,15 +367,31 @@ const WritingStudio = ({ user, profile, onLogout }) => {
 
   const applySentenceFixToDraft = () => {
     if (!sentenceFixResult?.original || !sentenceFixResult?.polished_text) return;
+    let updated = null;
+    const sStart = Number(sentenceFixResult.start);
+    const sEnd = Number(sentenceFixResult.end);
     const rawTarget = sentenceFixResult.raw_original || sentenceFixResult.original;
-    const matchTarget = draftText.includes(sentenceFixResult.original)
-      ? sentenceFixResult.original
-      : (draftText.includes(rawTarget) ? rawTarget : null);
-    if (!matchTarget) {
+    if (
+      Number.isInteger(sStart) &&
+      Number.isInteger(sEnd) &&
+      sStart >= 0 &&
+      sEnd > sStart &&
+      sEnd <= draftText.length &&
+      (draftText.slice(sStart, sEnd) === rawTarget || draftText.slice(sStart, sEnd) === sentenceFixResult.original)
+    ) {
+      updated = draftText.slice(0, sStart) + sentenceFixResult.polished_text + draftText.slice(sEnd);
+    } else {
+      const matchTarget = draftText.includes(sentenceFixResult.original)
+        ? sentenceFixResult.original
+        : (draftText.includes(rawTarget) ? rawTarget : null);
+      if (matchTarget) {
+        updated = draftText.replace(matchTarget, sentenceFixResult.polished_text);
+      }
+    }
+    if (!updated) {
       toast.warning('Draft was modified; copy the polished sentence instead.');
       return;
     }
-    const updated = draftText.replace(matchTarget, sentenceFixResult.polished_text);
     setDraftText(updated);
     toast.success('Updated sentence in your draft!');
     setSentenceFixResult(null);
@@ -412,8 +470,24 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         }),
         new Paragraph({
           heading: HeadingLevel.HEADING_2,
-          spacing: { after: 120 },
-          children: [new TextRun({ text: `Estimated Open-Corpus Originality: ${origResult?.estimated_originality_pct ?? 100}%`, bold: true, size: 24 })],
+          spacing: { after: 100 },
+          children: [
+            new TextRun({
+              text: `Overall Similarity: ${origResult?.similarity_percent ?? Math.max(0, 100 - (origResult?.estimated_originality_pct ?? 100))}% | Open-Corpus Originality: ${origResult?.estimated_originality_pct ?? 100}%`,
+              bold: true,
+              size: 24,
+            }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { after: 140 },
+          children: [
+            new TextRun({
+              text: `Filters: Exclude Quotes=${origResult?.filters_applied?.exclude_quotes ? 'On' : 'Off'} | Exclude Bibliography=${origResult?.filters_applied?.exclude_bibliography ? 'On' : 'Off'} | Providers: ${(origResult?.providers_queried || []).join(', ')}`,
+              color: '475569',
+              size: 18,
+            }),
+          ],
         }),
       ];
 
@@ -423,7 +497,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
             spacing: { after: 140 },
             children: [
               new TextRun({
-                text: `AI Pattern Score: ${aiResult.ai_pattern_score}% (${aiResult.label}) · Naturalness: ${aiResult.naturalness_score}%`,
+                text: `AI Score: ${aiResult.ai_score ?? aiResult.ai_pattern_score}% (${aiResult.label}) · Confidence: ${String(aiResult.confidence || 'medium').toUpperCase()} · Engine: ${aiResult.engine_mode === 'radar_ensemble' ? 'RADAR Neural Ensemble' : 'Stylometric Engine'}`,
                 size: 22,
               }),
             ],
@@ -431,7 +505,28 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         );
       }
 
-      if (origResult?.overlap_matches?.length) {
+      if (origResult?.matched_sources?.length) {
+        lines.push(
+          new Paragraph({
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 180, after: 100 },
+            children: [new TextRun({ text: 'Matched Sources Breakdown', bold: true, size: 22 })],
+          })
+        );
+        origResult.matched_sources.forEach((src) => {
+          lines.push(
+            new Paragraph({
+              spacing: { after: 100 },
+              children: [
+                new TextRun({
+                  text: `[${src.source_id}] ${src.title} — ${src.match_percent}% match (${src.provider}${src.year ? `, ${src.year}` : ''}) ${src.url ? `| ${src.url}` : ''}`,
+                  size: 20,
+                }),
+              ],
+            })
+          );
+        });
+      } else if (origResult?.overlap_matches?.length) {
         lines.push(
           new Paragraph({
             heading: HeadingLevel.HEADING_2,
@@ -483,12 +578,12 @@ const WritingStudio = ({ user, profile, onLogout }) => {
       return (
         <button
           type="button"
-          onClick={runOriginalityCheck}
+          onClick={() => runOriginalityCheck()}
           disabled={loadingOrig || wordCount < 12}
           className="px-4 py-2.5 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-xs"
         >
           {loadingOrig ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
-          <span>{loadingOrig ? 'Scanning Open Papers...' : 'Check Originality & Citations · 0 Credits'}</span>
+          <span>{loadingOrig ? 'Aligning Multi-Source Corpus...' : 'Check Originality & Citations · 0 Credits'}</span>
         </button>
       );
     }
@@ -510,6 +605,35 @@ const WritingStudio = ({ user, profile, onLogout }) => {
       </button>
     );
   };
+
+  const documentSegments = useMemo(() => {
+    if (!origResult) return [];
+    const baseText = origResult.analyzed_text ?? draftText;
+    const rawSpans = Array.isArray(origResult.matched_spans) ? origResult.matched_spans : [];
+    const sorted = [...rawSpans]
+      .filter((sp) => Number.isFinite(sp.start) && Number.isFinite(sp.end) && sp.end > sp.start && sp.start >= 0 && sp.end <= baseText.length)
+      .sort((a, b) => a.start - b.start);
+
+    const segs = [];
+    let cursor = 0;
+    for (const sp of sorted) {
+      if (sp.start < cursor) continue;
+      if (sp.start > cursor) {
+        segs.push({ type: 'plain', text: baseText.slice(cursor, sp.start), key: `p-${cursor}` });
+      }
+      segs.push({
+        type: 'match',
+        text: baseText.slice(sp.start, sp.end),
+        span: sp,
+        key: `m-${sp.start}-${sp.end}`,
+      });
+      cursor = sp.end;
+    }
+    if (cursor < baseText.length) {
+      segs.push({ type: 'plain', text: baseText.slice(cursor), key: `p-${cursor}-end` });
+    }
+    return segs;
+  }, [origResult, draftText]);
 
   const activeWordCap =
     activeTab === 'polish' ? limits?.polish_max_words ?? 250 : limits?.check_max_words ?? 600;
@@ -595,6 +719,46 @@ const WritingStudio = ({ user, profile, onLogout }) => {
             );
           })}
         </div>
+
+        {/* Originality Pre-Filter Bar */}
+        {activeTab === 'originality' && (
+          <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                Turnitin-Style Scan Filters
+              </span>
+              <span className="text-xs font-bold text-slate-700">
+                Multi-source alignment across OpenAlex, Crossref, arXiv, PMC &amp; optional web/CORE sources.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setExcludeQuotes((v) => !v)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  excludeQuotes
+                    ? 'bg-[#171717] text-white border-[#171717]'
+                    : 'bg-[#FAFAF8] text-slate-600 border-[#E5E5DF] hover:bg-slate-100'
+                }`}
+              >
+                <Quote size={12} />
+                <span>Exclude Quotes: {excludeQuotes ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setExcludeBibliography((v) => !v)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  excludeBibliography
+                    ? 'bg-[#171717] text-white border-[#171717]'
+                    : 'bg-[#FAFAF8] text-slate-600 border-[#E5E5DF] hover:bg-slate-100'
+                }`}
+              >
+                <BookMarked size={12} />
+                <span>Exclude Bibliography: {excludeBibliography ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Tone Preset Bar (Academic Polisher) */}
         {activeTab === 'polish' && (
@@ -722,319 +886,601 @@ const WritingStudio = ({ user, profile, onLogout }) => {
           </div>
         )}
 
-        {/* ════════════ TAB 1 RESULTS: AI PATTERN CHECK ════════════ */}
-        {activeTab === 'ai_detect' && aiResult && (
-          <div className="space-y-5">
-            {/* Summary Metrics */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  AI Pattern Score
-                </span>
-                <div className="flex items-baseline gap-2 mt-1">
+        {/* ════════════ TAB 1 RESULTS: AI PATTERN CHECK (v2 RADAR ENSEMBLE) ════════════ */}
+        {activeTab === 'ai_detect' && aiResult && (() => {
+          const overallAiScore = aiResult.ai_score ?? aiResult.ai_pattern_score ?? 0;
+          const isRadar = aiResult.engine_mode === 'radar_ensemble';
+          const confLabel = String(aiResult.confidence || 'medium').toUpperCase();
+          const confScore = aiResult.confidence_score ?? null;
+          const breakdown = aiResult.signal_breakdown || {};
+          return (
+            <div className="space-y-5">
+              {/* Engine & Confidence Header Strip */}
+              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`text-2xl font-black ${
-                      aiResult.ai_pattern_score >= 70
-                        ? 'text-rose-600'
-                        : aiResult.ai_pattern_score >= 40
-                          ? 'text-amber-600'
-                          : 'text-emerald-600'
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                      isRadar
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
                     }`}
                   >
-                    {aiResult.ai_pattern_score}%
+                    <Cpu size={12} />
+                    <span>{isRadar ? 'RADAR Neural Ensemble' : 'Stylometric Engine'}</span>
                   </span>
-                  <span className="text-[11px] font-bold text-slate-500">{aiResult.label}</span>
-                </div>
-              </div>
 
-              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Naturalness Score
-                </span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-[#171717]">
-                    {aiResult.naturalness_score}%
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                      confLabel === 'HIGH'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : confLabel === 'MEDIUM'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {confLabel} Confidence{confScore ? ` (${confScore}%)` : ''}
                   </span>
-                  <span className="text-[11px] font-bold text-slate-500">
-                    {aiResult.flagged_count} flagged line{aiResult.flagged_count === 1 ? '' : 's'}
-                  </span>
-                </div>
-              </div>
 
-              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Sentence Rhythm
-                </span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-[#171717]">
-                    {aiResult.metrics?.burstiness_score ?? 0}%
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-500">Length variation</span>
-                </div>
-              </div>
-
-              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  AI Style Signals
-                </span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-[#171717]">
-                    {(aiResult.metrics?.cliche_count || 0) + (aiResult.metrics?.transition_count || 0) + (aiResult.metrics?.modern_signal_count || 0)}
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-500">Phrases / cadence</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Interactive Highlighted Sentences + Quick Sentence Polish */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-              <div className="lg:col-span-2 bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <h2 className="text-sm font-extrabold text-[#171717]">
-                    Sentence-by-Sentence Highlight (Click any flagged sentence to fix)
-                  </h2>
-                  <div className="flex items-center gap-3 text-[10px] font-bold">
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" /> Natural
+                  {breakdown.esl_guard_applied && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                      <ShieldCheck size={12} />
+                      <span>Academic ESL Guard Active</span>
                     </span>
-                    <span className="inline-flex items-center gap-1 text-amber-700">
-                      <span className="w-2 h-2 rounded-full bg-amber-500" /> Moderate
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
+                  {breakdown.radar_available && breakdown.radar_score !== null && (
+                    <span>RADAR: <strong className="text-[#171717]">{breakdown.radar_score}%</strong></span>
+                  )}
+                  <span>Stylometry: <strong className="text-[#171717]">{breakdown.stylometry_score ?? aiResult.ai_pattern_score}%</strong></span>
+                  <span>Passive Uniformity: <strong className="text-[#171717]">{aiResult.metrics?.passive_uniformity_score ?? 0}%</strong></span>
+                  {breakdown.forensic_llm_score !== null && breakdown.forensic_llm_score !== undefined && (
+                    <span>Forensic Audit: <strong className="text-[#171717]">{breakdown.forensic_llm_score}%</strong></span>
+                  )}
+                </div>
+              </div>
+
+              {/* Summary Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                    AI Probability Score
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span
+                      className={`text-2xl font-black ${
+                        overallAiScore >= 70
+                          ? 'text-rose-600'
+                          : overallAiScore >= 40
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      }`}
+                    >
+                      {overallAiScore}%
                     </span>
-                    <span className="inline-flex items-center gap-1 text-rose-700">
-                      <span className="w-2 h-2 rounded-full bg-rose-500" /> High AI Pattern
+                    <span className="text-[11px] font-bold text-slate-500">{aiResult.label}</span>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                    Naturalness Score
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-2xl font-black text-[#171717]">
+                      {aiResult.naturalness_score}%
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {aiResult.flagged_count} flagged line{aiResult.flagged_count === 1 ? '' : 's'}
                     </span>
                   </div>
                 </div>
 
-                <div className="space-y-2 leading-relaxed text-sm">
-                  {(aiResult.sentences || []).map((s) => {
-                    const isSelected = selectedSentence?.index === s.index;
-                    const colorClasses =
-                      s.level === 'high'
-                        ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/80 text-slate-900'
-                        : s.level === 'moderate'
-                          ? 'bg-amber-50/90 border-amber-200 hover:bg-amber-100/80 text-slate-900'
-                          : 'bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50 text-slate-800';
-                    return (
-                      <div
-                        key={s.index}
-                        onClick={() => {
-                          setSelectedSentence(s);
-                          setSentenceFixResult(null);
-                        }}
-                        className={`p-3 rounded-xl border transition-all cursor-pointer ${colorClasses} ${
-                          isSelected ? 'ring-2 ring-[#315CFF]' : ''
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="flex-1">{s.text}</span>
-                          {s.level !== 'low' && (
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                    Sentence Rhythm
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-2xl font-black text-[#171717]">
+                      {aiResult.metrics?.burstiness_score ?? 0}%
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">Length variation</span>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-4">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                    AI Style Signals
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-2xl font-black text-[#171717]">
+                      {(aiResult.metrics?.cliche_count || 0) + (aiResult.metrics?.transition_count || 0) + (aiResult.metrics?.modern_signal_count || 0)}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">Phrases / cadence</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Interactive Sentence-Level Heatmap + Quick Sentence Polish */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+                <div className="lg:col-span-2 bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <h2 className="text-sm font-extrabold text-[#171717]">
+                      Sentence-Level AI Heatmap (Hover for explanation · Click to fix)
+                    </h2>
+                    <div className="flex items-center gap-3 text-[10px] font-bold">
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" /> Human-Likely
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-amber-700">
+                        <span className="w-2 h-2 rounded-full bg-amber-500" /> Mixed
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-rose-700">
+                        <span className="w-2 h-2 rounded-full bg-rose-500" /> AI-Likely
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 leading-relaxed text-sm">
+                    {(aiResult.sentences || []).map((s) => {
+                      const isSelected = selectedSentence?.index === s.index;
+                      const probPct = Math.round(
+                        typeof s.ai_probability === 'number' ? s.ai_probability * 100 : (s.score || 0)
+                      );
+                      const tooltipReason = s.reason || (s.reasons && s.reasons[0]) || 'Natural sentence rhythm';
+                      const colorClasses =
+                        s.level === 'high'
+                          ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/80 text-slate-900'
+                          : s.level === 'moderate'
+                            ? 'bg-amber-50/90 border-amber-200 hover:bg-amber-100/80 text-slate-900'
+                            : 'bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50 text-slate-800';
+                      return (
+                        <div
+                          key={s.index}
+                          title={`${s.label || (s.level === 'high' ? 'AI-Likely' : s.level === 'moderate' ? 'Mixed' : 'Human-Likely')} (${probPct}%) — ${tooltipReason}`}
+                          onClick={() => {
+                            setSelectedSentence(s);
+                            setSentenceFixResult(null);
+                          }}
+                          className={`group p-3 rounded-xl border transition-all cursor-pointer ${colorClasses} ${
+                            isSelected ? 'ring-2 ring-[#315CFF]' : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="flex-1">{s.text}</span>
                             <span
                               className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
                                 s.level === 'high'
                                   ? 'bg-rose-100 text-rose-700'
-                                  : 'bg-amber-100 text-amber-800'
+                                  : s.level === 'moderate'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100/80 text-emerald-700 opacity-75 group-hover:opacity-100'
                               }`}
                             >
-                              {s.score}% AI
+                              {probPct}% AI
                             </span>
+                          </div>
+                          {(isSelected || s.level !== 'low') && tooltipReason && (
+                            <p className="mt-1.5 text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
+                              <span className="font-bold text-slate-700">{s.label || 'Pattern'}:</span>
+                              <span>{tooltipReason}</span>
+                            </p>
                           )}
                         </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Inspector & 1-Click "Polish this sentence" Panel */}
+                <div className="bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-4">
+                  <h3 className="text-sm font-extrabold text-[#171717]">
+                    Sentence Inspector &amp; Quick Fix
+                  </h3>
+                  {!selectedSentence ? (
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Click any amber or rose sentence on the left to inspect its probability, see why it triggered a flag, and rewrite it cleanly with one click.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                            selectedSentence.level === 'high'
+                              ? 'bg-rose-100 text-rose-700'
+                              : selectedSentence.level === 'moderate'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {selectedSentence.label || 'Sentence'} ·{' '}
+                          {Math.round(
+                            typeof selectedSentence.ai_probability === 'number'
+                              ? selectedSentence.ai_probability * 100
+                              : (selectedSentence.score || 0)
+                          )}
+                          %
+                        </span>
+                        {typeof selectedSentence.radar_probability === 'number' && (
+                          <span className="text-[10px] font-bold text-indigo-700">
+                            RADAR: {Math.round(selectedSentence.radar_probability * 100)}%
+                          </span>
+                        )}
                       </div>
-                    );
-                  })}
+
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                        &ldquo;{selectedSentence.text}&rdquo;
+                      </div>
+
+                      {(selectedSentence.reasons?.length > 0 || selectedSentence.reason) && (
+                        <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4">
+                          {(selectedSentence.reasons?.length > 0
+                            ? selectedSentence.reasons
+                            : [selectedSentence.reason]
+                          ).map((r, i) => (
+                            <li key={i}>{r}</li>
+                          ))}
+                        </ul>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handlePolishSingleSentence(selectedSentence)}
+                        disabled={polishingSentenceIdx === selectedSentence.index}
+                        className="w-full py-2.5 px-4 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {polishingSentenceIdx === selectedSentence.index ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Wand2 size={14} />
+                        )}
+                        <span>
+                          {polishingSentenceIdx === selectedSentence.index
+                            ? 'Polishing Sentence...'
+                            : 'Polish this sentence'}
+                        </span>
+                      </button>
+
+                      {sentenceFixResult && sentenceFixResult.index === selectedSentence.index && (
+                        <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">
+                              AI Pattern: {sentenceFixResult.before_score}% → {sentenceFixResult.after_score}%
+                            </span>
+                            {sentenceFixResult.preservation_check?.all_preserved && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                                <CheckCircle2 size={11} /> 100% Citations &amp; Numbers Preserved
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-medium text-slate-900 leading-relaxed">
+                            {sentenceFixResult.polished_text}
+                          </p>
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={applySentenceFixToDraft}
+                              className="px-3 py-1.5 bg-[#171717] hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              Apply to Draft
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(sentenceFixResult.polished_text);
+                                toast.success('Polished sentence copied!');
+                              }}
+                              className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Inspector & 1-Click "Polish this sentence" Panel */}
-              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-extrabold text-[#171717]">
-                  Sentence Inspector &amp; Quick Fix
-                </h3>
-                {!selectedSentence ? (
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Click any amber or rose sentence on the left to see why it triggered an AI pattern flag and rewrite it cleanly with one click.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
-                      &ldquo;{selectedSentence.text}&rdquo;
+              <p className="text-[11px] text-slate-500 font-medium flex items-start gap-1.5">
+                <Info size={13} className="shrink-0 mt-0.5 text-slate-400" />
+                <span>{aiResult.disclaimer}</span>
+              </p>
+            </div>
+          );
+        })()}
+
+        {/* ════════════ TAB 2 RESULTS: TURNITIN-STYLE ORIGINALITY REPORT ════════════ */}
+        {activeTab === 'originality' && origResult && (() => {
+          const similarityPct =
+            origResult.similarity_percent ??
+            Math.max(0, 100 - (origResult.estimated_originality_pct ?? 100));
+          const matchedSources = origResult.matched_sources || [];
+          const exStats = origResult.excluded_stats || {};
+          const simColorClass =
+            similarityPct >= 25
+              ? 'text-rose-600'
+              : similarityPct >= 10
+                ? 'text-amber-600'
+                : 'text-emerald-600';
+
+          return (
+            <div className="space-y-5">
+              {/* Top Report Summary & Controls */}
+              <div className="bg-white border border-[#E5E5DF] rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-5">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                      Overall Similarity
+                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className={`text-3xl font-black ${simColorClass}`}>
+                        {similarityPct}%
+                      </span>
+                      <span className="text-xs font-bold text-slate-500">
+                        ({origResult.estimated_originality_pct}% original)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-9 w-px bg-slate-200 hidden sm:block" />
+                  <div className="text-xs text-slate-600 space-y-0.5">
+                    <p className="font-bold text-[#171717]">
+                      {matchedSources.length} matched source{matchedSources.length === 1 ? '' : 's'} ·{' '}
+                      {origResult.sources_checked_count || 0} records compared
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Providers: {(origResult.providers_queried || []).join(', ')}
+                      {exStats.quotes_excluded_count > 0 && ` · ${exStats.quotes_excluded_count} quote(s) excluded`}
+                      {exStats.bibliography_excluded && ' · Bibliography excluded'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !excludeQuotes;
+                      setExcludeQuotes(next);
+                      runOriginalityCheck({ excludeQuotes: next });
+                    }}
+                    disabled={loadingOrig}
+                    className={`px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                      excludeQuotes
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Exclude Quotes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !excludeBibliography;
+                      setExcludeBibliography(next);
+                      runOriginalityCheck({ excludeBibliography: next });
+                    }}
+                    disabled={loadingOrig}
+                    className={`px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                      excludeBibliography
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Exclude Bibliography
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSourcesPanelOpen((v) => !v)}
+                    className="px-3 py-2 rounded-xl text-[11px] font-bold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {sourcesPanelOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+                    <span>{sourcesPanelOpen ? 'Hide Sources' : 'Show Sources'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportIntegrityReportWord}
+                    disabled={exportingWord}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                      isPaid
+                        ? 'bg-[#171717] hover:bg-slate-800 text-white'
+                        : 'bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    {isPaid ? <FileDown size={14} /> : <Lock size={14} />}
+                    <span>Report (.docx)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Retraction Watch & Citation Warnings */}
+              {(origResult.retracted_sources?.length > 0 || origResult.citation_warnings?.length > 0) && (
+                <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-rose-800">
+                    <AlertTriangle size={15} />
+                    <span>Citation &amp; Retraction Pre-Check Notices</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs text-rose-900">
+                    {(origResult.citation_warnings || []).map((w, i) => (
+                      <li key={`cw-${i}`}>{w}</li>
+                    ))}
+                    {(origResult.retracted_sources || []).map((r, i) => (
+                      <li key={`ret-${i}`}>
+                        <strong>DOI {r.doi}:</strong> {r.status} — {r.notice}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Turnitin-Style 2-Column Split Viewer */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Pane: Annotated Document with Numbered Inline Highlights */}
+                <div className={`${sourcesPanelOpen ? 'lg:col-span-7 xl:col-span-8' : 'lg:col-span-12'} bg-white border border-[#E5E5DF] rounded-2xl p-5 sm:p-6 space-y-3`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-extrabold text-[#171717]">
+                        Annotated Draft View
+                      </h2>
+                      {activeSourceFilter !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSourceFilter(null)}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#315CFF] border border-blue-200 cursor-pointer"
+                        >
+                          Showing Source [{activeSourceFilter}] · Clear filter
+                        </button>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {origResult.matched_spans?.length || 0} highlighted span{(origResult.matched_spans?.length || 0) === 1 ? '' : 's'} (deduplicated)
+                    </span>
+                  </div>
+
+                  <div className="text-sm text-slate-800 leading-[1.85] whitespace-pre-wrap font-serif">
+                    {documentSegments.map((seg) => {
+                      if (seg.type === 'plain') {
+                        return <React.Fragment key={seg.key}>{seg.text}</React.Fragment>;
+                      }
+                      const sp = seg.span;
+                      const color = getSourceColor(sp.source_id);
+                      const isMatchFocused =
+                        activeSourceFilter === null ||
+                        activeSourceFilter === sp.source_id ||
+                        (Array.isArray(sp.all_source_ids) && sp.all_source_ids.includes(activeSourceFilter));
+                      return (
+                        <mark
+                          key={seg.key}
+                          onClick={() => {
+                            setActiveSourceFilter((prev) => (prev === sp.source_id ? null : sp.source_id));
+                            setSourcesPanelOpen(true);
+                          }}
+                          title={`[${sp.source_id}] ${formatMatchType(sp.match_type)} (${sp.similarity_pct}%) — ${sp.source_title}`}
+                          className={`rounded-sm px-0.5 border-b-2 cursor-pointer transition-opacity ${color.bg} ${color.border} ${color.text} ${
+                            isMatchFocused ? 'opacity-100' : 'opacity-25'
+                          }`}
+                        >
+                          {seg.text}
+                          <sup
+                            className={`ml-0.5 px-1 py-0 rounded text-[9px] font-sans font-black align-super ${color.badge}`}
+                          >
+                            {sp.source_id}
+                          </sup>
+                        </mark>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Pane: Collapsible Matched Sources Breakdown */}
+                {sourcesPanelOpen && (
+                  <div className="lg:col-span-5 xl:col-span-4 bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-3 lg:sticky lg:top-20">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                      <h3 className="text-sm font-extrabold text-[#171717]">
+                        Matched Sources ({matchedSources.length})
+                      </h3>
+                      {activeSourceFilter !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSourceFilter(null)}
+                          className="text-[11px] font-bold text-[#315CFF] hover:underline cursor-pointer"
+                        >
+                          Show all
+                        </button>
+                      )}
                     </div>
 
-                    {selectedSentence.reasons?.length > 0 && (
-                      <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4">
-                        {selectedSentence.reasons.map((r, i) => (
-                          <li key={i}>{r}</li>
-                        ))}
-                      </ul>
+                    {matchedSources.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-start gap-2">
+                        <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
+                        <span>
+                          No significant verbatim, near-exact, or paraphrased overlap (7+ words) found across searched open databases.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                        {matchedSources.map((src) => {
+                          const color = getSourceColor(src.source_id);
+                          const isSelected = activeSourceFilter === src.source_id;
+                          return (
+                            <div
+                              key={src.source_id}
+                              onClick={() => setActiveSourceFilter((prev) => (prev === src.source_id ? null : src.source_id))}
+                              className={`p-3.5 rounded-xl border transition-all cursor-pointer space-y-2 ${
+                                isSelected
+                                  ? `${color.soft} ring-2 ring-[#315CFF]`
+                                  : 'bg-[#FAFAF8] border-[#E5E5DF] hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`w-5 h-5 rounded-md text-[10px] font-black flex items-center justify-center shrink-0 ${color.badge}`}>
+                                    {src.source_id}
+                                  </span>
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 truncate">
+                                    {src.provider}
+                                  </span>
+                                </div>
+                                <span className={`text-sm font-black shrink-0 ${color.text}`}>
+                                  {src.match_percent}%
+                                </span>
+                              </div>
+
+                              <p className="text-xs font-bold text-[#171717] leading-snug line-clamp-2">
+                                {src.title}
+                              </p>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {(src.match_types || []).map((mt) => (
+                                    <span
+                                      key={mt}
+                                      className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600"
+                                    >
+                                      {formatMatchType(mt)}
+                                    </span>
+                                  ))}
+                                  <span className="text-[10px] text-slate-500 font-medium">
+                                    · {src.matched_words}w
+                                  </span>
+                                </div>
+
+                                {src.url && (
+                                  <a
+                                    href={src.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-[11px] font-bold text-[#315CFF] hover:underline inline-flex items-center gap-1"
+                                  >
+                                    <span>Source</span>
+                                    <ExternalLink size={11} />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handlePolishSingleSentence(selectedSentence)}
-                      disabled={polishingSentenceIdx === selectedSentence.index}
-                      className="w-full py-2.5 px-4 bg-[#315CFF] hover:bg-[#2547d0] disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {polishingSentenceIdx === selectedSentence.index ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <Wand2 size={14} />
-                      )}
-                      <span>
-                        {polishingSentenceIdx === selectedSentence.index
-                          ? 'Polishing Sentence...'
-                          : 'Polish this sentence'}
-                      </span>
-                    </button>
-
-                    {sentenceFixResult && sentenceFixResult.index === selectedSentence.index && (
-                      <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">
-                            AI Pattern: {sentenceFixResult.before_score}% → {sentenceFixResult.after_score}%
-                          </span>
-                          {sentenceFixResult.preservation_check?.all_preserved && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
-                              <CheckCircle2 size={11} /> 100% Citations &amp; Numbers Preserved
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs font-medium text-slate-900 leading-relaxed">
-                          {sentenceFixResult.polished_text}
-                        </p>
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={applySentenceFixToDraft}
-                            className="px-3 py-1.5 bg-[#171717] hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-                          >
-                            Apply to Draft
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(sentenceFixResult.polished_text);
-                              toast.success('Polished sentence copied!');
-                            }}
-                            className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
-                          >
-                            Copy
-                          </button>
-                        </div>
-                      </div>
+                    {origResult.providers_skipped?.length > 0 && (
+                      <p className="text-[10px] text-slate-400 leading-relaxed pt-2 border-t border-slate-100">
+                        Optional providers not configured: {origResult.providers_skipped.join(' · ')}
+                      </p>
                     )}
                   </div>
                 )}
               </div>
+
+              <p className="text-[11px] text-slate-500 font-medium flex items-start gap-1.5">
+                <Info size={13} className="shrink-0 mt-0.5 text-slate-400" />
+                <span>{origResult.disclaimer}</span>
+              </p>
             </div>
-
-            <p className="text-[11px] text-slate-500 font-medium flex items-start gap-1.5">
-              <Info size={13} className="shrink-0 mt-0.5 text-slate-400" />
-              <span>{aiResult.disclaimer}</span>
-            </p>
-          </div>
-        )}
-
-        {/* ════════════ TAB 2 RESULTS: ORIGINALITY & CITATIONS ════════════ */}
-        {activeTab === 'originality' && origResult && (
-          <div className="space-y-5">
-            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Open-Corpus Originality Estimate
-                </span>
-                <div className="flex items-baseline gap-2.5">
-                  <span className="text-3xl font-black text-emerald-600">
-                    {origResult.estimated_originality_pct}%
-                  </span>
-                  <span className="text-xs font-semibold text-slate-500">
-                    Screened against {origResult.sources_checked_count} open scholarly records &amp; Retraction Watch
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleExportIntegrityReportWord}
-                disabled={exportingWord}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer ${
-                  isPaid
-                    ? 'bg-[#171717] hover:bg-slate-800 text-white'
-                    : 'bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200'
-                }`}
-              >
-                {isPaid ? <FileDown size={14} /> : <Lock size={14} />}
-                <span>Download Integrity Report (.docx)</span>
-              </button>
-            </div>
-
-            {/* Retraction Watch & Citation Warnings */}
-            {(origResult.retracted_sources?.length > 0 || origResult.citation_warnings?.length > 0) && (
-              <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-rose-800">
-                  <AlertTriangle size={15} />
-                  <span>Citation &amp; Retraction Pre-Check Notices</span>
-                </div>
-                <ul className="list-disc pl-5 space-y-1 text-xs text-rose-900">
-                  {(origResult.citation_warnings || []).map((w, i) => (
-                    <li key={`cw-${i}`}>{w}</li>
-                  ))}
-                  {(origResult.retracted_sources || []).map((r, i) => (
-                    <li key={`ret-${i}`}>
-                      <strong>DOI {r.doi}:</strong> {r.status} — {r.notice}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Matched Overlap Excerpts */}
-            <div className="bg-white border border-[#E5E5DF] rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-extrabold text-[#171717]">
-                Potential Text Overlap ({origResult.overlap_matches?.length || 0})
-              </h2>
-              {(!origResult.overlap_matches || origResult.overlap_matches.length === 0) ? (
-                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-                  <CheckCircle2 size={16} className="shrink-0" />
-                  <span>No significant verbatim phrase overlap found across sampled open publications.</span>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {origResult.overlap_matches.map((m, idx) => (
-                    <div key={idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-black text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
-                          {m.similarity_pct}% Phrase Similarity ({m.shared_word_span} consecutive words)
-                        </span>
-                        {m.matched_url && (
-                          <a
-                            href={m.matched_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs font-bold text-[#315CFF] hover:underline inline-flex items-center gap-1"
-                          >
-                            <span>View Matched Paper</span>
-                            <ExternalLink size={12} />
-                          </a>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-800 font-medium">&ldquo;{m.draft_excerpt}&rdquo;</p>
-                      <p className="text-[11px] text-slate-600">
-                        <strong>Matched source:</strong> {m.matched_title} ({m.matched_journal}{m.matched_year ? `, ${m.matched_year}` : ''})
-                      </p>
-                      <p className="text-[11px] text-[#315CFF] font-semibold">{m.suggestion}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <p className="text-[11px] text-slate-500 font-medium flex items-start gap-1.5">
-              <Info size={13} className="shrink-0 mt-0.5 text-slate-400" />
-              <span>{origResult.disclaimer}</span>
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ════════════ TAB 3 RESULTS: ACADEMIC POLISHER ════════════ */}
         {activeTab === 'polish' && polishResult && (

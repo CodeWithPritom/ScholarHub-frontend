@@ -1046,6 +1046,39 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     }
   };
 
+  const loadAttachmentsForSession = async (targetSessionId) => {
+    if (!targetSessionId) {
+      setAttachedFiles([]);
+      setActiveAttachment(null);
+      return;
+    }
+    try {
+      const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
+      const res = await fetch(`${BASE_URL}/api/attachments/session/${encodeURIComponent(targetSessionId)}`, {
+        headers: sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {}
+      });
+      if (!res.ok) {
+        setAttachedFiles([]);
+        return;
+      }
+      const data = await res.json();
+      const rows = Array.isArray(data?.attachments) ? data.attachments : [];
+      setAttachedFiles(rows.map(att => ({
+        id: att.id,
+        name: att.file_name || att.name || 'Uploaded PDF',
+        pages: att.pages_count || 1,
+        chunks: att.chunks_count || 0,
+        status: att.vector_status || 'vectorized',
+        isScanned: Boolean(att.is_scanned_pdf),
+        warning: att.is_scanned_pdf ? 'Scanned image PDF — no embedded text layer.' : null,
+      })));
+      setActiveAttachment(rows[0] ? { id: rows[0].id, name: rows[0].file_name || 'Uploaded PDF', pages: rows[0].pages_count || 1 } : null);
+    } catch {
+      setAttachedFiles([]);
+      setActiveAttachment(null);
+    }
+  };
+
   // Phase 12 Research Gallery Lightbox State
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryFigures, setGalleryFigures] = useState([]);
@@ -1139,6 +1172,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       if (sessionId) {
         formData.append('session_id', sessionId);
       }
+      if (sessionId) {
+        formData.append('session_id', sessionId);
+      }
 
       setUploadProgress(50);
 
@@ -1161,7 +1197,11 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
 
       const data = await res.json();
       setUploadProgress(100);
-      toast.success(data.message || `Uploaded ${file.name}`);
+      if (data.is_scanned_pdf) {
+        toast.warning(data.warning || 'Scanned image PDF detected — embedded text layer unavailable.');
+      } else {
+        toast.success(data.message || `Uploaded ${file.name}`);
+      }
 
       setActiveAttachment({
         id: data.attachment_id,
@@ -1176,7 +1216,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           name: file.name,
           pages: data.pages_parsed || 1,
           chunks: data.chunks_indexed,
-          status: data.vector_status
+          status: data.vector_status,
+          isScanned: Boolean(data.is_scanned_pdf),
+          warning: data.warning || null
         }
       ]);
 
@@ -2250,6 +2292,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       const session = location.state.reloadSession;
       const targetWf = session.workflow || 'chat';
       setSessionId(session.id);
+      setAttachedFiles([]);
+      setActiveAttachment(null);
+      loadAttachmentsForSession(session.id);
       setQuery('');
       setActiveWorkflow(targetWf);
       setActivePapers(session.papers || []);
@@ -2297,6 +2342,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         sessionStorage.removeItem('auditor_chatInitiated');
       } catch {}
       setSessionId(null);
+      setAttachedFiles([]);
+      setActiveAttachment(null);
       setMessages([]);
       setChatInitiated(false);
       setActiveWorkflow('research');
@@ -2389,6 +2436,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         sessionStorage.setItem('auditor_chatInitiated', 'true');
       } catch {}
       setSessionId(null);
+      setAttachedFiles([]);
+      setActiveAttachment(null);
       setMessages([]);
       setActiveWorkflow('research');
       setShortlistQuery(digestTitle);
@@ -2415,6 +2464,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           if (cancelled || error || !data) return;
           const targetWf = data.workflow || 'research';
           setSessionId(data.id);
+          setAttachedFiles([]);
+          setActiveAttachment(null);
+          loadAttachmentsForSession(data.id);
           setQuery(incomingPrompt || '');
           setActiveWorkflow(targetWf);
           setActivePapers(data.papers || []);
@@ -2627,6 +2679,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (sessionId) {
+        formData.append('session_id', sessionId);
+      }
 
       const sessionToken = (await supabase.auth.getSession()).data.session?.access_token;
       const deviceId = getOrCreateDeviceId();
@@ -2690,7 +2745,11 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
       });
 
       const data = await uploadPromise;
-      toast.success(data.message || `Document "${file.name}" attached successfully!`);
+      if (data.is_scanned_pdf) {
+        toast.warning(data.warning || 'Scanned image PDF detected — embedded text layer unavailable.');
+      } else {
+        toast.success(data.message || `Document "${file.name}" attached successfully!`);
+      }
 
       setActiveAttachment({
         id: data.attachment_id,
@@ -2705,7 +2764,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
           name: file.name,
           pages: data.pages_parsed || 1,
           chunks: data.chunks_indexed,
-          status: data.vector_status
+          status: data.vector_status,
+          isScanned: Boolean(data.is_scanned_pdf),
+          warning: data.warning || null
         }
       ]);
 
@@ -3225,7 +3286,8 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
             })),
             attachment_ids: attachedFiles.map(f => f.id).filter(Boolean),
             session_id: sessionId || undefined,
-            chat_history: conversation.slice(-6),
+            first_user_goal: (conversation.find(m => m.role === 'user' && m.content?.trim())?.content || finalQuery).slice(0, 350),
+            chat_history: conversation.slice(-8),
             audit_mode: auditMode,
             workflow: activeWorkflow,
             academic_field: profile?.academic_field || '',
@@ -3288,8 +3350,15 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
         let suggestions = null;
         if (finalContent.includes('---SUGGESTIONS---')) {
           const parts = finalContent.split('---SUGGESTIONS---');
-          finalContent = parts[0].trim();
-          const suggestionLines = parts[1].trim().split('\n');
+          let trailingBlock = parts[1] || '';
+          let relMapSuffix = '';
+          const relIdx = trailingBlock.indexOf('[Relevance Map]');
+          if (relIdx !== -1) {
+            relMapSuffix = '\n\n' + trailingBlock.slice(relIdx).trim();
+            trailingBlock = trailingBlock.slice(0, relIdx);
+          }
+          finalContent = parts[0].trim() + relMapSuffix;
+          const suggestionLines = trailingBlock.trim().split('\n');
           suggestions = suggestionLines
             .map(l => l.replace(/^[-*0-9.\s]+/, '').trim())
             .filter(Boolean)
@@ -4531,6 +4600,14 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                                   <div key={att.id || att.name || `att-${idx}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#F3F3EF] border border-[#E5E5DF] rounded-[8px] text-[10px] text-indigo-600 font-medium">
                                     <span className="font-bold truncate max-w-[130px]">{att.name}</span>
                                     <span className="text-[9px] text-slate-400">({att.pages || 1}p)</span>
+                                    {att.isScanned && (
+                                      <span
+                                        className="px-1.5 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded text-[9px] font-bold"
+                                        title={att.warning || 'Scanned image PDF — no embedded text layer.'}
+                                      >
+                                        Scanned (No Text)
+                                      </span>
+                                    )}
                                     {att.id && (
                                       <button
                                         type="button"
@@ -4713,6 +4790,9 @@ const Auditor = ({ user, profile: propProfile, onLogout }) => {
                         <button
                           onClick={() => {
                             setSessionId(latestHistorySession.id);
+                            setAttachedFiles([]);
+                            setActiveAttachment(null);
+                            loadAttachmentsForSession(latestHistorySession.id);
                             setActivePapers(latestHistorySession.papers || []);
                             setMessages(latestHistorySession.chat_history || []);
                             setChatInitiated(true);
