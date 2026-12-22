@@ -9,7 +9,7 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import logo from '../assets/images/logo.png';
 import { getQuotaResetInfo } from '../utils/quotaUtils';
-import { fetchLabAccess, fetchFamilyOverview, isActiveFamilyPro } from '../utils/workspaceCache';
+import { fetchLabAccess, fetchFamilyOverview, isActiveFamilyPro, clearWorkspaceCache } from '../utils/workspaceCache';
 import { fetchActivePromo, isPromoEligibleForTier } from '../utils/promoOffers';
 
 const EXPLORE_PATHS = ['/opportunities', '/datasets', '/news', '/academy', '/trials'];
@@ -37,6 +37,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
   const [activePromo, setActivePromo] = useState(null);
   const labProRef = useRef(false);
   const familyPoolRef = useRef(null);
+  const prevUserIdRef = useRef(user?.id || null);
 
   useEffect(() => {
     let active = true;
@@ -82,9 +83,15 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
       }
 
       const activeFamilyPool = familyPoolRef.current;
-      const effectiveTier = (labProRef.current || activeFamilyPool) ? 'pro' : resolvedTier;
-      const TIER_CREDIT_MAP = { free: 500, starter: 1500, pro: 3000 };
-      const maxCredits = TIER_CREDIT_MAP[effectiveTier] || 500;
+      const effectiveTier = resolvedTier === 'custom'
+        ? 'custom'
+        : (labProRef.current || activeFamilyPool)
+        ? 'pro'
+        : resolvedTier;
+      const TIER_CREDIT_MAP = { free: 500, starter: 1500, pro: 3000, custom: 10000 };
+      const maxCredits = Number(data?.total_credits) > 0 && effectiveTier === 'custom'
+        ? Number(data.total_credits)
+        : (Number(data?.total_credits) > 0 ? Number(data.total_credits) : (TIER_CREDIT_MAP[effectiveTier] || 500));
 
       if (activeFamilyPool?.pool) {
         setTotalCredits(Number(activeFamilyPool.pool.total_credits || 3000));
@@ -96,7 +103,7 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
         setTotalCredits(maxCredits);
 
         if (data) {
-          if (data.compute_credits !== null) {
+          if (data.compute_credits !== null && data.compute_credits !== undefined) {
             setComputeCredits(Math.min(data.compute_credits, maxCredits));
           } else {
             setComputeCredits(maxCredits);
@@ -292,9 +299,37 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
   const userField = (profile?.academic_field || user?.user_metadata?.academic_field || '').toLowerCase();
 
   useEffect(() => {
-    const uid = user?.id;
-    if (!uid) return;
+    const uid = user?.id || null;
+    // Immediately clear cross-account refs and cached entitlements whenever user changes or logs out
+    familyPoolRef.current = null;
+    labProRef.current = false;
+    if (prevUserIdRef.current !== uid) {
+      clearWorkspaceCache();
+      prevUserIdRef.current = uid;
+    }
+
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setFamilyOverview(null);
+      setLabProEntitlement(null);
+      setLabPreviewAccess(false);
+      if (!uid) {
+        setComputeCredits(500);
+        setTotalCredits(500);
+        setExportCount(0);
+        setSavedPapersCount(0);
+        setAuditSessionCount(0);
+        setUserTier('free');
+      }
+    });
+
+    if (!uid) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const checkLabAndFamilyAccess = async ({ force = false } = {}) => {
       try {
         const [labRes, famRes] = await Promise.allSettled([
@@ -599,22 +634,29 @@ const Sidebar = ({ mobileMenuOpen, setMobileMenuOpen, collapsed, setCollapsed, u
             {user && (
               <div className={`mt-4 w-full pt-4 border-t border-slate-200/80 flex flex-col gap-3 ${collapsed ? 'items-center gap-4' : 'px-3'}`}>
                 {!collapsed && (
-                  <div className="flex items-center justify-between pb-1 border-b border-slate-100">
-                    <span className="text-xs font-semibold text-slate-500">
-                      {isActiveFamilyPro(familyOverview)
-                        ? 'Shared Family Pool'
-                        : labProEntitlement
-                        ? `Pro via ${labProEntitlement.lab_name}`
-                        : 'Weekly Usage'}
-                    </span>
-                    {nextResetText && (
-                      <div
-                        className="flex items-center gap-1 px-2 py-0.5 bg-indigo-50 border border-indigo-100 rounded-md text-[11px] font-medium text-indigo-700 cursor-help"
-                        title={`Your AI Credits and Export limits will automatically reset ${nextResetText.toLowerCase()}.`}
-                      >
-                        <Clock size={11} className="text-indigo-500 shrink-0" />
-                        <span>{nextResetText}</span>
-                      </div>
+                  <div className="flex flex-col gap-1 pb-1 border-b border-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-600 truncate">
+                        {isActiveFamilyPro(familyOverview)
+                          ? 'Shared Family Pool'
+                          : labProEntitlement
+                          ? `Pro via ${labProEntitlement.lab_name}`
+                          : 'Personal Credits'}
+                      </span>
+                      {nextResetText && (
+                        <div
+                          className="flex items-center gap-1 px-2 py-0.5 bg-indigo-50 border border-indigo-100 rounded-md text-[11px] font-medium text-indigo-700 cursor-help shrink-0"
+                          title={`Your AI Credits and Export limits will automatically reset ${nextResetText.toLowerCase()}.`}
+                        >
+                          <Clock size={11} className="text-indigo-500 shrink-0" />
+                          <span>{nextResetText}</span>
+                        </div>
+                      )}
+                    </div>
+                    {isActiveFamilyPro(familyOverview) && (
+                      <span className="text-[10px] font-medium text-slate-500">
+                        Shared across group{familyOverview?.members?.length ? ` · ${familyOverview.members.length} seats` : ''}
+                      </span>
                     )}
                   </div>
                 )}

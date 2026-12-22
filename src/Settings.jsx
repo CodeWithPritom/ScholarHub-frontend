@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabaseClient'
 import { BASE_URL, fetchWithTimeout } from './utils/api'
-import { getSessionAccessTokenSafe } from './utils/workspaceCache'
+import { getSessionAccessTokenSafe, invalidateWorkspaceCache } from './utils/workspaceCache'
 import { buildShareUrl } from './utils/shareUtils'
 import { handlePasswordResetDeviceOverride } from './utils/deviceSync'
 import { validatePassword } from './utils/passwordPolicy'
@@ -351,34 +351,46 @@ const Settings = ({ user }) => {
     setSavingProfile(true)
 
     try {
-      // 1. Update Supabase Auth User Metadata
-      const { error: authError } = await supabase.auth.updateUser({
-        data: {
+      const token = await getSessionAccessTokenSafe()
+      if (!token) throw new Error('Your session expired. Please sign in again.')
+
+      // 1. Commit strictly whitelisted fields to public.profiles FIRST via server endpoint
+      const saveRes = await fetchWithTimeout(`${BASE_URL}/api/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
           full_name: fullName.trim(),
           academic_field: effectiveField,
           academic_status: academicStatus.trim(),
           institution: cleanInstitution,
           orcid_id: cleanOrcid,
           google_scholar_url: cleanScholar
-        }
-      })
-      if (authError) throw authError
-
-      // 2. Update Supabase Profiles Table
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({
-          full_name: fullName.trim(),
-          academic_field: effectiveField,
-          academic_status: academicStatus.trim(),
-          institution: cleanInstitution,
-          orcid_id: cleanOrcid,
-          google_scholar_url: cleanScholar,
-          updated_at: new Date().toISOString()
         })
-        .eq('id', user.id)
+      }, 15000)
 
-      if (profileError) throw profileError
+      const saveData = await saveRes.json().catch(() => ({}))
+      if (!saveRes.ok) {
+        throw new Error(saveData.detail || 'Failed to update academic profile.')
+      }
+
+      // 2. Sync Supabase Auth User Metadata non-fatally AFTER DB commit (prevents USER_UPDATED race)
+      try {
+        await supabase.auth.updateUser({
+          data: {
+            full_name: fullName.trim(),
+            academic_field: effectiveField,
+            academic_status: academicStatus.trim(),
+            institution: cleanInstitution,
+            orcid_id: cleanOrcid,
+            google_scholar_url: cleanScholar
+          }
+        })
+      } catch (authErr) {
+        console.warn('[Settings] Auth metadata mirror skipped (DB saved):', authErr)
+      }
 
       // 3. Bidirectional sync with user_interests for News Hub, Digest & Opportunities
       if (effectiveField) {
@@ -390,27 +402,25 @@ const Settings = ({ user }) => {
 
         setUserInterests((prev) => ({ ...prev, disciplines: mergedDiscs, keywords: mergedKws }))
         try {
-          const { data: { session } } = await supabase.auth.getSession()
-          if (session?.access_token) {
-            await fetch(`${BASE_URL}/api/intelligence/user-interests`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${session.access_token}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                disciplines: mergedDiscs,
-                keywords: mergedKws,
-                preferred_types: userInterests?.preferred_types || []
-              })
+          await fetch(`${BASE_URL}/api/intelligence/user-interests`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              disciplines: mergedDiscs,
+              keywords: mergedKws,
+              preferred_types: userInterests?.preferred_types || []
             })
-          }
+          })
         } catch (syncErr) {
           console.warn('[Settings] Could not sync research interests:', syncErr)
         }
       }
 
-      // 4. Dispatch global sync events
+      // 4. Invalidate cached workspace entitlements & dispatch global sync events
+      invalidateWorkspaceCache('all')
       window.dispatchEvent(new Event('credits_updated'))
       window.dispatchEvent(new Event('profileUpdated'))
       toast.success('Academic profile & research interests synced!')

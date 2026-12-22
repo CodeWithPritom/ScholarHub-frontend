@@ -942,7 +942,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
       try {
         const { data: profData, error: fetchErr } = await supabase
           .from('profiles')
-          .select('academic_field, user_tier')
+          .select('academic_field, user_tier, plan_expiry_date')
           .eq('id', user.id)
           .maybeSingle();
 
@@ -950,6 +950,9 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
 
         let tier = (profData?.user_tier || 'free').toLowerCase();
         let field = profData?.academic_field || user?.user_metadata?.academicField || user?.user_metadata?.academic_field || '';
+        const profileExpiryValidFuture = Boolean(
+          profData?.plan_expiry_date && new Date() <= new Date(profData.plan_expiry_date)
+        );
 
         try {
           const { data: subData } = await supabase
@@ -960,8 +963,10 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
 
           if (subData) {
             if (subData.expires_at && new Date() > new Date(subData.expires_at)) {
-              tier = 'free';
-            } else if (subData.tier && subData.tier !== 'free') {
+              if (!profileExpiryValidFuture) {
+                tier = 'free';
+              }
+            } else if (!profileExpiryValidFuture && subData.tier && subData.tier !== 'free') {
               tier = subData.tier.toLowerCase();
             }
           }

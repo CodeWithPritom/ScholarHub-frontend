@@ -564,14 +564,14 @@ function App() {
         // 2. Fetch profile from database (with pre-023 column fallback)
         let { data, error } = await supabase
           .from('profiles')
-          .select('role, full_name, academic_field, status, user_tier, welcome_tutorial_acknowledged')
+          .select('role, full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, plan_expiry_date, status, user_tier, welcome_tutorial_acknowledged')
           .eq('id', validUser.id)
           .maybeSingle();
 
         if (error && String(error.message || '').includes('welcome_tutorial_acknowledged')) {
           const fallbackRes = await supabase
             .from('profiles')
-            .select('role, full_name, academic_field, status, user_tier')
+            .select('role, full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, plan_expiry_date, status, user_tier')
             .eq('id', validUser.id)
             .maybeSingle();
           data = fallbackRes.data;
@@ -615,7 +615,11 @@ function App() {
             role: data?.role || 'user',
             full_name: data?.full_name || validUser?.user_metadata?.full_name || '',
             academic_field: data?.academic_field || validUser?.user_metadata?.academic_field || '',
-            status: data?.status || validUser?.user_metadata?.academic_status || ''
+            academic_status: data?.academic_status || validUser?.user_metadata?.academic_status || '',
+            institution: data?.institution || validUser?.user_metadata?.institution || '',
+            orcid_id: data?.orcid_id || validUser?.user_metadata?.orcid_id || '',
+            google_scholar_url: data?.google_scholar_url || validUser?.user_metadata?.google_scholar_url || '',
+            status: data?.status || 'active'
           }, validUser);
 
           setNeedsOnboarding(!profileIsValid);
@@ -732,14 +736,14 @@ function App() {
           try {
             let { data, error } = await supabase
               .from('profiles')
-              .select('role, full_name, academic_field, status, user_tier, welcome_tutorial_acknowledged')
+              .select('role, full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, plan_expiry_date, status, user_tier, welcome_tutorial_acknowledged')
               .eq('id', sessionUser.id)
               .maybeSingle();
 
             if (error && String(error.message || '').includes('welcome_tutorial_acknowledged')) {
               const fallbackRes = await supabase
                 .from('profiles')
-                .select('role, full_name, academic_field, status, user_tier')
+                .select('role, full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, plan_expiry_date, status, user_tier')
                 .eq('id', sessionUser.id)
                 .maybeSingle();
               data = fallbackRes.data;

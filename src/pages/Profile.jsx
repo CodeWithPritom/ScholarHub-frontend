@@ -58,7 +58,7 @@ const Profile = ({ user }) => {
   }, [user])
 
   // Fetch full live profile & subscription details
-  const fetchProfileAndSubscription = useCallback(async (isManualSync = false) => {
+  const fetchProfileAndSubscription = useCallback(async (isManualSync = false, forceEntitlements = false) => {
     if (!user?.id) return
     if (isManualSync) setSyncing(true)
     
@@ -71,6 +71,7 @@ const Profile = ({ user }) => {
       let institutionVal = user.user_metadata?.institution || ''
       let orcidVal = user.user_metadata?.orcid_id || ''
       let scholarVal = user.user_metadata?.google_scholar_url || ''
+      let profilePlanExpiry = null
       let currentTier = 'free'
       let computeCredits = 500
       let totalCredits = 500
@@ -81,7 +82,7 @@ const Profile = ({ user }) => {
       try {
         const { data: profile } = await supabase
           .from('profiles')
-          .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, user_tier, compute_credits, total_credits, export_count, last_reset_date')
+          .select('full_name, academic_field, academic_status, institution, orcid_id, google_scholar_url, user_tier, plan_expiry_date, compute_credits, total_credits, export_count, last_reset_date')
           .eq('id', user.id)
           .maybeSingle()
           
@@ -92,6 +93,7 @@ const Profile = ({ user }) => {
           if (profile.institution) institutionVal = profile.institution
           if (profile.orcid_id) orcidVal = profile.orcid_id
           if (profile.google_scholar_url) scholarVal = profile.google_scholar_url
+          if (profile.plan_expiry_date) profilePlanExpiry = profile.plan_expiry_date
           if (profile.user_tier) currentTier = profile.user_tier.toLowerCase()
           if (profile.compute_credits !== null && profile.compute_credits !== undefined) {
              computeCredits = profile.compute_credits
@@ -124,6 +126,13 @@ const Profile = ({ user }) => {
           if (syncRes.ok) {
             const syncData = await syncRes.json()
             if (syncData) {
+              if (syncData.full_name) fullName = syncData.full_name
+              if (syncData.academic_field) academicField = syncData.academic_field
+              if (syncData.academic_status) academicStatus = syncData.academic_status
+              if (syncData.institution !== undefined) institutionVal = syncData.institution || institutionVal
+              if (syncData.orcid_id !== undefined) orcidVal = syncData.orcid_id || orcidVal
+              if (syncData.google_scholar_url !== undefined) scholarVal = syncData.google_scholar_url || scholarVal
+              if (syncData.plan_expiry_date) profilePlanExpiry = syncData.plan_expiry_date
               currentTier = syncData.user_tier || currentTier
               computeCredits = syncData.compute_credits ?? computeCredits
               totalCredits = syncData.total_credits ?? totalCredits
@@ -164,8 +173,8 @@ const Profile = ({ user }) => {
         console.error("Error loading audit history count:", e)
       }
 
-      // 5. Fetch Subscription Expiry
-      let validUntil = null
+      // 5. Fetch Subscription Expiry (prefer live profiles.plan_expiry_date over stale subscriptions.expires_at)
+      let validUntil = profilePlanExpiry || null
       let isExpired = false
       try {
         const { data: sub } = await supabase
@@ -173,18 +182,20 @@ const Profile = ({ user }) => {
           .select('tier, expires_at')
           .eq('user_id', user.id)
           .maybeSingle()
-          
-        if (sub) {
+
+        if (!validUntil && sub?.expires_at) {
           validUntil = sub.expires_at
-          if (validUntil && new Date() > new Date(validUntil)) {
-            if (currentTier !== 'pro' && currentTier !== 'starter') {
-              currentTier = 'free'
-              isExpired = true
-            }
-          } else if (sub.tier && sub.tier !== 'free') {
-            if (currentTier !== 'pro') {
-              currentTier = sub.tier.toLowerCase()
-            }
+        }
+
+        const profileExpiryValidFuture = Boolean(profilePlanExpiry && new Date() <= new Date(profilePlanExpiry))
+        if (validUntil && new Date() > new Date(validUntil)) {
+          if (!profileExpiryValidFuture && currentTier !== 'pro' && currentTier !== 'starter' && currentTier !== 'custom') {
+            currentTier = 'free'
+            isExpired = true
+          }
+        } else if (!profileExpiryValidFuture && sub?.tier && sub.tier !== 'free' && (!sub.expires_at || new Date() <= new Date(sub.expires_at))) {
+          if (currentTier !== 'pro' && currentTier !== 'custom') {
+            currentTier = sub.tier.toLowerCase()
           }
         }
       } catch (e) { 
@@ -195,7 +206,7 @@ const Profile = ({ user }) => {
       let hasFamilyPro = false
       let hasLabPro = false
       try {
-        const ent = await fetchWorkspaceEntitlements(user.id)
+        const ent = await fetchWorkspaceEntitlements(user.id, { force: Boolean(isManualSync || forceEntitlements) })
         hasLabPro = Boolean(ent?.hasLabPro)
         hasFamilyPro = Boolean(ent?.hasFamilyPro)
         if (hasFamilyPro && isActiveFamilyPro(ent?.familyOverview) && ent.familyOverview.pool) {
@@ -257,9 +268,9 @@ const Profile = ({ user }) => {
 
     fetchProfileAndSubscription()
 
-    // Listen to global credit and profile updates
+    // Listen to global credit and profile updates (force-bypass entitlement cache)
     const handleCreditsUpdate = () => {
-      fetchProfileAndSubscription()
+      fetchProfileAndSubscription(false, true)
     }
     window.addEventListener('credits_updated', handleCreditsUpdate)
     window.addEventListener('credits_sync', handleCreditsUpdate)
