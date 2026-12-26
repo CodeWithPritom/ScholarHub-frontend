@@ -2106,7 +2106,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
       <SEOHead
         title="Find Papers | Academic Literature Search | ScholarHub AI"
-        description="Search peer-reviewed articles across PubMed, arXiv, and OpenAlex in one unified academic workspace."
+        description="Search peer-reviewed articles across OpenAlex, Crossref, arXiv, and 9+ scholarly indexes in one unified academic workspace."
         canonicalPath="/research"
       />
 
@@ -2188,7 +2188,7 @@ const ResearchPage = ({ user, profile, liveUsersCount, onLogout }) => {
                   Find <span className="text-blue-600">Papers.</span>
                 </h2>
                 <p className="text-lg text-slate-700 max-w-2xl mx-auto leading-relaxed font-medium">
-                  Search peer-reviewed articles across PubMed, arXiv, and OpenAlex in one place.
+                  Search peer-reviewed articles across OpenAlex, Crossref, arXiv, and 9+ scholarly indexes in one place.
                 </p>
               </motion.div>
             )}

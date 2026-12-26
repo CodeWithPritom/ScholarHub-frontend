@@ -13,13 +13,13 @@ import SEOHead from '../components/SEOHead'
 
 const SAMPLE_SEARCHES = [
   'Transformer quantization',
-  'CRISPR gene therapy',
+  'Renewable grid storage',
   'Carbon pricing policy',
 ]
 
 const DISCIPLINES = [
   { name: 'Computer Science & AI', focus: 'arXiv, OpenAlex & model benchmarks' },
-  { name: 'Medicine & Biotech', focus: 'PubMed, Europe PMC & Q1–Q4 journals' },
+  { name: 'Energy & Environmental Sciences', focus: 'Renewable energy, climate modeling & Q1–Q4 journals' },
   { name: 'Engineering', focus: 'Materials, systems & IEEE/Crossref' },
   { name: 'Business & Economics', focus: 'Empirical policy, markets & finance' },
   { name: 'Law & Policy', focus: 'Governance, regulation & comparative studies' },
@@ -33,7 +33,7 @@ const WORKFLOW_TABS = [
     icon: Search,
     headline: 'Search 9+ academic databases with Q1–Q4 journal rankings',
     description:
-      'Every duplicate across OpenAlex, PubMed, arXiv, Crossref, and Europe PMC is merged into one record with direct PDF, Full Text, and dataset links.',
+      'Every duplicate across OpenAlex, Crossref, arXiv, DOAJ, DataCite, and Zenodo is merged into one record with direct PDF, Full Text, and dataset links.',
   },
   {
     id: 'agent',
@@ -45,11 +45,11 @@ const WORKFLOW_TABS = [
   },
   {
     id: 'writing',
-    label: 'Writing Studio',
+    label: 'Citation & Clarity Check',
     icon: PenTool,
-    headline: 'Check AI patterns and polish prose without breaking citations',
+    headline: 'Audit originality, verify citations, and check manuscript clarity',
     description:
-      'Inspect sentence-by-sentence writing rhythm and match claims against open scholarly sources while preserving every in-text citation and statistic.',
+      'Inspect sentence-level phrasing patterns and verify source alignment against open scholarly indexes while keeping every in-text citation and statistic intact.',
   },
   {
     id: 'explore',
@@ -64,7 +64,7 @@ const WORKFLOW_TABS = [
 const FAQ_ITEMS = [
   {
     q: 'How is ScholarHub AI different from general AI chatbots?',
-    a: 'General chatbots generate plausible-sounding citations from memory. ScholarHub AI searches live academic indexes (OpenAlex, PubMed, arXiv, Crossref, Europe PMC, and DOAJ), lets you inspect a free paper shortlist before synthesis, and ties every claim in your review to a real DOI or PDF passage.',
+    a: 'General chatbots generate plausible-sounding citations from memory. ScholarHub AI searches live academic indexes (OpenAlex, Crossref, arXiv, DOAJ, DataCite, and Zenodo), lets you inspect a free paper shortlist before synthesis, and ties every claim in your review to a real DOI or PDF passage.',
   },
   {
     q: 'How are Q1–Q4 journal rankings calculated?',
@@ -83,8 +83,8 @@ const FAQ_ITEMS = [
     a: 'Funding entries pull from live public feeds including Grants.gov, the National Science Foundation (NSF), Scholars4Dev, and Opportunities Corners, showing real application URLs and real deadlines (or "Rolling / Check Portal" when a funder sets no fixed closing date).',
   },
   {
-    q: 'Does Writing Studio preserve citations when polishing academic text?',
-    a: 'Yes. The Academic Polisher locks in-text citations (such as "(Vaswani et al., 2017)" or "[12]") and numerical results before refining robotic phrasing or sentence flow.',
+    q: 'Does ScholarHub AI alter my citations during clarity and originality checks?',
+    a: 'No. ScholarHub AI is strictly a software productivity tool for literature organization, citation management, and research auditing. Our citation-safe editorial checker locks every in-text reference (such as "(Vaswani et al., 2017)" or "[12]") and numerical result while highlighting clarity and originality indicators for your review.',
   },
 ]
 
@@ -197,7 +197,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
           operatingSystem: 'Web',
           url: 'https://scholarhub-ai.com',
           description:
-            'Search peer-reviewed papers with Q1–Q4 rankings, build cited literature reviews, polish academic writing safely, and track live funding.',
+            'Search peer-reviewed papers with Q1–Q4 rankings, build cited literature reviews, manage citations, audit research originality, and track live funding.',
           offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         },
       ],
@@ -258,8 +258,8 @@ const LandingPage = ({ user, profile, onLogout }) => {
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#0F172A] font-sans selection:bg-blue-500/20">
       <SEOHead
-        title="ScholarHub AI | Verified Paper Search, Literature Reviews & Writing Studio"
-        description="Search verified peer-reviewed papers with Q1–Q4 journal rankings, run citation-backed literature reviews, polish drafts without breaking references, and track live funding."
+        title="ScholarHub AI | Verified Paper Search, Literature Reviews & Citation Tools"
+        description="Search verified peer-reviewed papers with Q1–Q4 journal rankings, run citation-backed literature reviews, audit citations and originality, organize research workflows, and track live funding."
         canonicalPath="/"
         schemaJson={schemaJson}
       />
@@ -352,7 +352,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
         <div className="max-w-5xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#E5E5DF] text-xs font-medium text-slate-700 mb-6">
             <ShieldCheck size={14} className="text-emerald-600" />
-            <span>Peer-reviewed discovery, cited literature reviews, and safe manuscript polishing</span>
+            <span>Peer-reviewed discovery, cited literature reviews, and research workflow management</span>
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-[#0F172A] leading-[1.12] max-w-4xl mx-auto">
@@ -360,7 +360,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
           </h1>
 
           <p className="mt-5 text-base sm:text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
-            Search verified peer-reviewed papers with Q1–Q4 rankings, run literature reviews with real citations, polish drafts without breaking references, and track live funding — all in one place.
+            Search verified peer-reviewed papers with Q1–Q4 rankings, run literature reviews with real citations, audit citations and manuscript clarity, and track live funding — all in one place.
           </p>
 
           {/* Working Hero Search Bar */}
@@ -434,7 +434,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
           <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
             <div className="text-lg font-semibold text-[#0F172A]">9+ Live Sources</div>
             <p className="text-xs text-slate-600 mt-1">
-              OpenAlex, PubMed, arXiv, Crossref, Europe PMC, DOAJ, DataCite, Zenodo &amp; Preprints
+              OpenAlex, Crossref, arXiv, DOAJ, DataCite, Zenodo, Semantic Scholar &amp; Open Preprints
             </p>
           </div>
           <div className="bg-white border border-[#E5E5DF] rounded-xl p-5">
@@ -461,7 +461,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
               Built for real academic workflows
             </h2>
             <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
-              Explore the four core tools researchers use from literature search through thesis writing and grant applications.
+              Explore the four core tools researchers use from literature search through literature organization and grant applications.
             </p>
           </div>
 
@@ -592,9 +592,9 @@ const LandingPage = ({ user, profile, onLogout }) => {
                         </tr>
                         <tr>
                           <td className="py-2.5 pr-3 font-medium text-[#0F172A]">Alvarez et al. (2023)</td>
-                          <td className="py-2.5 pr-3">Hessian-aware pruning</td>
-                          <td className="py-2.5 pr-3 tabular-nums">3 hospital cohorts</td>
-                          <td className="py-2.5 text-[#315CFF] font-medium">PMID · p. 11</td>
+                          <td className="py-2.5 pr-3">Grid-scale battery dispatch</td>
+                          <td className="py-2.5 pr-3 tabular-nums">14 regional energy grids</td>
+                          <td className="py-2.5 text-[#315CFF] font-medium">DOI · p. 11</td>
                         </tr>
                       </tbody>
                     </table>
@@ -605,14 +605,14 @@ const LandingPage = ({ user, profile, onLogout }) => {
               {activeTab === 'writing' && (
                 <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <span className="text-xs font-semibold text-[#0F172A]">Academic Polisher &amp; Citation Integrity</span>
+                    <span className="text-xs font-semibold text-[#0F172A]">Editorial Clarity &amp; Citation Integrity</span>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                       <CheckCircle2 size={13} /> 100% Citations &amp; Numbers Preserved
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200/80 space-y-1.5">
-                      <div className="font-semibold text-amber-900">Before · Uniform Phrasing Flagged</div>
+                      <div className="font-semibold text-amber-900">Flagged · Repetitive Phrasing Detected</div>
                       <p className="text-slate-700 leading-relaxed">
                         &ldquo;In today&apos;s landscape, attention mechanisms play a pivotal role{' '}
                         <span className="font-semibold text-[#0F172A]">(Vaswani et al., 2017)</span> and achieved{' '}
@@ -620,7 +620,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                       </p>
                     </div>
                     <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200/80 space-y-1.5">
-                      <div className="font-semibold text-emerald-900">After · Natural Academic Prose</div>
+                      <div className="font-semibold text-emerald-900">Suggested Clarity Edit · Citations Locked</div>
                       <p className="text-slate-700 leading-relaxed">
                         &ldquo;Self-attention layers anchor modern sequence modeling{' '}
                         <span className="font-semibold text-emerald-800">(Vaswani et al., 2017)</span>, yielding statistically significant gains (
@@ -698,7 +698,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                 </li>
                 <li className="flex items-start gap-3">
                   <X size={16} className="text-red-500 shrink-0 mt-0.5" />
-                  <span>Rewriting tools that corrupt APA citations, percentages, and statistical p-values.</span>
+                  <span>Generic editing tools that corrupt APA citations, percentages, and statistical p-values.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <X size={16} className="text-red-500 shrink-0 mt-0.5" />
@@ -725,7 +725,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                  <span>Citation-locked Writing Studio that preserves every in-text reference and numeric result.</span>
+                  <span>Citation-locked originality and clarity checker that preserves every in-text reference and numeric result.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
@@ -820,7 +820,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                    <span className="tabular-nums">Writing Studio checks up to 600 words</span>
+                    <span className="tabular-nums">Originality &amp; citation clarity checks up to 600 words</span>
                   </li>
                 </ul>
               </div>
@@ -860,7 +860,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
-                    <span className="tabular-nums">10,000-word Writing Studio scans + fair-use polishing</span>
+                    <span className="tabular-nums">10,000-word originality &amp; editorial clarity checks</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-[#315CFF] shrink-0 mt-0.5" />
@@ -899,7 +899,7 @@ const LandingPage = ({ user, profile, onLogout }) => {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Full Writing Studio access (10,000-word checks + polishing)</span>
+                    <span>Full originality, citation verification &amp; clarity checks (10,000w)</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />

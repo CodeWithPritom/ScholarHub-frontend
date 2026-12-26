@@ -892,11 +892,11 @@ const AuditorChatMessage = React.memo(({
                 <button
                   type="button"
                   onClick={() => onOpenWritingStudio(msg.content)}
-                  title="Check AI phrasing patterns, originality & polish prose (0 credits)"
+                  title="Check phrasing patterns, originality & editorial clarity (0 credits)"
                   className="flex items-center justify-center gap-1.5 p-2.5 sm:px-3 sm:py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200/90 hover:border-blue-300 text-[#315CFF] rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-2xs cursor-pointer min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0"
                 >
                   <PenTool size={15} className="shrink-0" />
-                  <span className="hidden sm:inline">Check &amp; Polish Writing</span>
+                  <span className="hidden sm:inline">Check Clarity &amp; Citations</span>
                 </button>
               )}
               {onShareToLab && (

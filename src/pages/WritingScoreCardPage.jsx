@@ -118,12 +118,12 @@ export default function WritingScoreCardPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-800/70 border border-slate-700 rounded-2xl p-5">
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Before Polish</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Before Clarity Check</span>
               <p className="text-4xl font-black text-rose-300 mt-1">{card.before_score}%</p>
               <span className="text-[11px] text-slate-400">AI pattern score</span>
             </div>
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">After Polish</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">After Clarity Check</span>
               <p className="text-4xl font-black text-emerald-400 mt-1">{card.after_score}%</p>
               <span className="text-[11px] text-slate-300">Natural scholarly tone</span>
             </div>

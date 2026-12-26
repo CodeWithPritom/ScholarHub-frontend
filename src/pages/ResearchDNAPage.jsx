@@ -658,7 +658,7 @@ export default function ResearchDNAPage({ user, profile, onLogout }) {
           ) : liveFaculty.length === 0 ? (
             <div className="p-8 rounded-2xl bg-slate-50 border border-slate-200/80 text-center space-y-2">
               <p className="text-xs font-bold text-slate-700">No OpenAlex researchers found for &ldquo;{advisorQueryInput || academicField}&rdquo;.</p>
-              <p className="text-[11px] text-slate-500 font-medium">Try searching a specific research keyword above (e.g., CRISPR, Machine Learning, Econometrics) or updating your discipline in Settings.</p>
+              <p className="text-[11px] text-slate-500 font-medium">Try searching a specific research keyword above (e.g., Machine Learning, Renewable Energy, Econometrics) or updating your discipline in Settings.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

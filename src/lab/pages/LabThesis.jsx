@@ -355,7 +355,7 @@ export default function LabThesis() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Genomic profiling of oncogenic mutations in lung adenocarcinoma"
+                  placeholder="e.g. Scalable battery dispatch optimization for renewable power grids"
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   className="w-full px-3 py-2 border border-[#E5E5DF] rounded-lg text-xs"

@@ -52,8 +52,8 @@ const TABS = [
   },
   {
     id: 'polish',
-    label: 'Academic Polisher',
-    subtitle: 'Natural scholarly voice · 100% citations locked',
+    label: 'Editorial Clarity',
+    subtitle: 'Citation-locked clarity review · 100% references intact',
     icon: Wand2,
   },
 ];
@@ -311,7 +311,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
 
   const runFullPolish = async () => {
     if (countWords(draftText) < 5) {
-      toast.warning('Please enter at least a sentence or paragraph to polish.');
+      toast.warning('Please enter at least a sentence or paragraph to check clarity for.');
       return;
     }
     setLoadingPolish(true);
@@ -323,13 +323,13 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         body: JSON.stringify({ text: draftText, tone, single_sentence: false }),
       }, 90000);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || 'Could not polish writing right now.');
+      if (!res.ok) throw new Error(data.detail || 'Could not refine clarity right now.');
       trackEvent('writing_polish', 'writing_studio', 'full_section', 1);
       setPolishResult({ original: draftText, ...data });
       if (data.limits) setLimits(data.limits);
-      toast.success('Polished draft ready — citations & numbers checked!');
+      toast.success('Clarity-checked text ready — citations & numbers verified!');
     } catch (err) {
-      toast.error(err.message || 'Polishing paused.');
+      toast.error(err.message || 'Clarity check paused.');
     } finally {
       setLoadingPolish(false);
     }
@@ -347,7 +347,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         body: JSON.stringify({ text: sentenceObj.text, tone, single_sentence: true }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || 'Could not polish this sentence.');
+      if (!res.ok) throw new Error(data.detail || 'Could not refine this sentence.');
       trackEvent('writing_polish', 'writing_studio', 'single_sentence', 1);
       setSentenceFixResult({
         index: sentenceObj.index,
@@ -359,7 +359,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
       });
       if (data.limits) setLimits(data.limits);
     } catch (err) {
-      toast.error(err.message || 'Sentence polish failed.');
+      toast.error(err.message || 'Sentence clarity check failed.');
     } finally {
       setPolishingSentenceIdx(null);
     }
@@ -597,10 +597,10 @@ const WritingStudio = ({ user, profile, onLogout }) => {
         {loadingPolish ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
         <span>
           {loadingPolish
-            ? 'Polishing Prose...'
+            ? 'Refining Clarity...'
             : isPaid
-              ? 'Polish Academic Text · Included'
-              : `Polish Paragraph (${limits?.polish_remaining ?? 2} free left)`}
+              ? 'Run Clarity Check · Included'
+              : `Refine Clarity (${limits?.polish_remaining ?? 2} free left)`}
         </span>
       </button>
     );
@@ -641,8 +641,8 @@ const WritingStudio = ({ user, profile, onLogout }) => {
   return (
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
       <SEOHead
-        title="Writing Studio | Academic Integrity & Natural Polish | ScholarHub AI"
-        description="Analyze AI writing patterns, pre-check originality against open scholarly literature, and polish academic prose while locking 100% of citations and numbers."
+        title="Writing Studio | Originality, Citations & Editorial Clarity | ScholarHub AI"
+        description="Analyze phrasing patterns, pre-check originality against open scholarly literature, and check editorial clarity while locking 100% of citations and numbers."
         canonicalPath="/writing-studio"
       />
 
@@ -658,7 +658,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
               Writing Studio
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 font-medium max-w-2xl">
-              Check AI phrasing patterns, pre-screen originality &amp; citations against open literature, and polish stiff prose without ever altering your citations or data.
+              Check phrasing patterns, pre-screen originality &amp; citations against open literature, and improve editorial clarity without ever altering your citations or data.
             </p>
           </div>
 
@@ -671,7 +671,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
                     : 'Free Plan'}
                 </span>
                 <span className="font-bold text-[#171717]">
-                  Checks up to {limits.check_max_words?.toLocaleString()} words · Polish {limits.polish_max_words?.toLocaleString()}w
+                  Checks up to {limits.check_max_words?.toLocaleString()} words · Clarity {limits.polish_max_words?.toLocaleString()}w
                 </span>
               </div>
               {!isPaid && (
@@ -833,7 +833,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
             value={draftText}
             onChange={(e) => setDraftText(e.target.value)}
             rows={8}
-            placeholder="Paste a paragraph, literature review section, or manuscript excerpt here — or click 'Check & Polish Writing' on any Research Agent report..."
+            placeholder="Paste a paragraph, literature review section, or manuscript excerpt here — or click 'Check Clarity & Citations' on any Research Agent report..."
             className="w-full p-3.5 rounded-xl bg-[#FAFAF8] border border-[#E5E5DF] text-sm text-[#171717] placeholder:text-slate-400 focus:outline-none focus:border-[#315CFF] focus:bg-white transition-colors leading-relaxed resize-y"
           />
 
@@ -842,7 +842,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
               {activeTab === 'polish'
                 ? isPaid
                   ? 'Paid Fair-Use included (0 credits deducted)'
-                  : `Free tier: up to 250 words per paragraph polish (${limits?.polish_remaining ?? 2} left today)`
+                  : `Free tier: up to 250 words per clarity check (${limits?.polish_remaining ?? 2} left today)`
                 : 'Free daily checks · 0 Credits for pattern & citation checks'}
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -1137,8 +1137,8 @@ const WritingStudio = ({ user, profile, onLogout }) => {
                         )}
                         <span>
                           {polishingSentenceIdx === selectedSentence.index
-                            ? 'Polishing Sentence...'
-                            : 'Polish this sentence'}
+                            ? 'Refining Sentence...'
+                            : 'Refine sentence clarity'}
                         </span>
                       </button>
 
@@ -1510,7 +1510,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(polishResult.polished_text);
-                    toast.success('Polished draft copied to clipboard!');
+                    toast.success('Revised excerpt copied to clipboard!');
                   }}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1521,7 +1521,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
                   type="button"
                   onClick={() => {
                     setDraftText(polishResult.polished_text);
-                    toast.success('Applied polished version to editor.');
+                    toast.success('Applied revised text to editor.');
                   }}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1565,7 +1565,7 @@ const WritingStudio = ({ user, profile, onLogout }) => {
 
               <div className="bg-white border border-blue-200 rounded-2xl p-5 space-y-2 shadow-2xs">
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#315CFF] block">
-                  Polished Academic Voice ({polishResult.after_score}% AI pattern)
+                  Clarity-Checked Academic Text ({polishResult.after_score}% pattern)
                 </span>
                 <div className="text-sm text-[#171717] leading-relaxed whitespace-pre-wrap font-medium">
                   {polishResult.polished_text}

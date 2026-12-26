@@ -166,7 +166,7 @@ export const ScientificPitchModal = ({ isOpen, onClose, defaultTopic, articles =
                     type="text"
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
-                    placeholder="e.g. mRNA Targeted Delivery in Oncology"
+                    placeholder="e.g. Grid-Scale Solar Energy Forecasting with Transformers"
                     className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-purple-500"
                   />
                 </div>

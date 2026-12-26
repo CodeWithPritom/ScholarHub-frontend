@@ -44,7 +44,7 @@ const HIGHLIGHTS = [
   },
   {
     icon: ShieldCheck,
-    text: 'Polish academic drafts while keeping 100% of citations & numbers intact',
+    text: 'Check originality and manuscript clarity while keeping 100% of citations & numbers intact',
   },
 ];
 

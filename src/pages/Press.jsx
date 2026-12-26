@@ -253,7 +253,7 @@ const Press = ({ user, profile, onLogout, liveUsersCount }) => {
                   <span>Federated Academic Search</span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Queries NCBI PubMed, arXiv, and OpenAlex concurrently with deduplication and verified citation indexing.
+                  Queries OpenAlex, Crossref, arXiv, and DOAJ concurrently with deduplication and verified citation indexing.
                 </p>
               </div>
 

@@ -9,9 +9,9 @@ const ResearchDNA = ({ profile, user }) => {
   // Dynamic DNA metrics based on profile field and activity
   const dominantTopics = [
     { name: academicField, percentage: 78, color: 'bg-indigo-600' },
-    { name: 'Molecular Biology & Omics', percentage: 62, color: 'bg-blue-600' },
-    { name: 'AI & Computational Genomics', percentage: 45, color: 'bg-violet-600' },
-    { name: 'Clinical Therapeutics', percentage: 30, color: 'bg-emerald-600' }
+    { name: 'Machine Learning & Systems', percentage: 62, color: 'bg-blue-600' },
+    { name: 'Renewable Energy & Grid Storage', percentage: 45, color: 'bg-violet-600' },
+    { name: 'Quantitative Economics & Policy', percentage: 30, color: 'bg-emerald-600' }
   ];
 
   const methodologyDistribution = [

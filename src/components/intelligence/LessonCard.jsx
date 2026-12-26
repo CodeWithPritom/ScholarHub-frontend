@@ -208,7 +208,7 @@ const LessonCard = ({ lesson, user, onToggleProgress, onOpenMentor }) => {
               type="text"
               value={topicInput}
               onChange={(e) => setTopicInput(e.target.value)}
-              placeholder="e.g. CRISPR-Cas9 Gene Editing in Sickle Cell Anemia"
+              placeholder="e.g. Transformer Quantization for Edge Computing"
               className="flex-1 w-full rounded-[12px] border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
             />
             <button

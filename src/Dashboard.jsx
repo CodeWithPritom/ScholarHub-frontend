@@ -169,10 +169,10 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
       ];
     }
     return [
-      { title: 'mRNA Vaccine Trials', desc: 'Latest clinical trials for mRNA vaccines.', query: 'Latest mRNA Vaccine Trials' },
+      { title: 'Grid-Scale Battery Storage', desc: 'Dispatch optimization for renewable power grids.', query: 'Grid-scale battery storage renewable energy' },
       { title: 'LLM Inference Acceleration', desc: 'Accelerating large language model inference.', query: 'Large language model inference acceleration' },
       { title: 'Quantum Computing Scaling', desc: 'Quantum entanglement and computing scalability.', query: 'Quantum entanglement and computing scalability' },
-      { title: 'CRISPR Gene Editing', desc: 'Efficiency of in vivo CRISPR gene editing therapies.', query: 'CRISPR gene editing efficiency in vivo' }
+      { title: 'Carbon Pricing Policy', desc: 'Macroeconomic impact of carbon pricing instruments.', query: 'Carbon pricing policy macroeconomic impact' }
     ];
   };
 
@@ -247,8 +247,8 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
             variants={fadeUp} initial="hidden" animate="visible" custom={2}
             className="text-lg md:text-xl text-slate-500 max-w-2xl mx-auto leading-relaxed font-medium mb-12"
           >
-            Real-time PubMed synchronization, AI-powered synthesis, and intelligent library management — 
-            built for the modern biomedical researcher.
+            Real-time open-access index synchronization, citation-grounded literature synthesis, and workspace organization — 
+            built for multidisciplinary researchers.
           </motion.p>
 
           <motion.div 
@@ -360,7 +360,7 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
               <div className="relative z-10">
                 <div className="flex items-center gap-2 mb-6">
                   <div className="w-3 h-3 bg-indigo-400 rounded-full" />
-                  <span className="text-[10px] font-black text-indigo-400 uppercase tracking-[0.2em]">PubMed Sync</span>
+                  <span className="text-[10px] font-black text-indigo-400 uppercase tracking-[0.2em]">Open Index Sync</span>
                 </div>
                 <h3 className="text-6xl font-black text-[#171717] mb-3 tracking-tight">35M<span className="text-indigo-600">+</span></h3>
                 <p className="text-sm font-bold text-slate-500 uppercase tracking-widest">Global Papers Indexed</p>
@@ -431,7 +431,7 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
               <div className="absolute top-10 right-10 text-7xl font-black text-slate-100 group-hover:text-blue-100 transition-colors select-none">1</div>
               <h3 className="text-xl font-black text-slate-900 mb-3 tracking-tight">Search & Smart Caching</h3>
               <p className="text-sm text-slate-500 leading-relaxed font-medium">
-                Enter any biomedical keyword. Your search results are instantly securely cached in your session. This means if you re-visit the same query, it loads instantly without any API calls, ensuring lightning-fast performance.
+                Enter any academic research keyword. Your search results are instantly securely cached in your session. This means if you re-visit the same query, it loads instantly without any API calls, ensuring lightning-fast performance.
               </p>
             </motion.div>
 
@@ -460,7 +460,7 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
               <div className="absolute top-10 right-10 text-7xl font-black text-slate-100 group-hover:text-indigo-100 transition-colors select-none">3</div>
               <h3 className="text-xl font-black text-slate-900 mb-3 tracking-tight">AI & Advanced Filtering</h3>
               <p className="text-sm text-slate-500 leading-relaxed font-medium">
-                Once your data is loaded, utilize our LLM intelligence to generate executive summaries. Apply clinical filters, sort by date/relevance, and chat with the AI chatbot to get synthesized insights instantly.
+                Once your data is loaded, utilize our LLM intelligence to generate executive summaries. Apply journal quartile filters, sort by date/relevance, and chat with the AI chatbot to get synthesized insights instantly.
               </p>
             </motion.div>
 
@@ -511,7 +511,7 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
                 </div>
               </div>
               <p className="text-sm text-slate-700 leading-relaxed font-medium mb-6">
-                A next-generation bioinformatics portal bridging PubMed's 35M+ paper database with AI-powered synthesis, 
+                A next-generation academic literature platform bridging 250M+ open scholarly works with AI-powered synthesis, 
                 built to accelerate scientific discovery for university researchers worldwide.
               </p>
               <div className="flex items-center gap-3 text-slate-500">
@@ -566,10 +566,10 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
 
               <div className="mt-8 pt-6 border-t border-slate-800">
                 <h5 className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-3">External</h5>
-                <a href="https://pubmed.ncbi.nlm.nih.gov" target="_blank" rel="noopener noreferrer"
+                <a href="https://openalex.org" target="_blank" rel="noopener noreferrer"
                   className="flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-blue-400 transition-colors"
                 >
-                  <ExternalLink size={12} /> PubMed Official
+                  <ExternalLink size={12} /> OpenAlex Official
                 </a>
               </div>
             </div>
@@ -588,7 +588,7 @@ const Dashboard = ({ liveUsersCount, user, profile }) => {
                   </div>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed font-medium">
-                  Engineering the intersection of bioinformatics and modern web technology to make scientific literature review intuitive, 
+                  Engineering the intersection of academic literature discovery and modern web technology to make scientific literature review intuitive, 
                   rapid, and accessible for researchers everywhere.
                 </p>
               </div>

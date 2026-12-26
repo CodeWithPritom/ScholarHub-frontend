@@ -209,8 +209,8 @@ const Pricing = ({ user, profile }) => {
   };
 
   const freeMeta = getDynamicPlanMeta('free', { '1_month': 0, '3_months': 0, '6_months': 0, '1_year': 0 }, 500, 'Essential toolkit for students & early literature exploration.');
-  const starterMeta = getDynamicPlanMeta('starter', { '1_month': 199, '3_months': 499, '6_months': 899, '1_year': 1499 }, 1500, 'High-speed synthesis & Writing Studio for active university researchers.');
-  const proMeta = getDynamicPlanMeta('pro', { '1_month': 499, '3_months': 1299, '6_months': 2399, '1_year': 3999 }, 3000, 'The complete AI Research Mentor & Writing Studio suite for PhDs and faculty.');
+  const starterMeta = getDynamicPlanMeta('starter', { '1_month': 199, '3_months': 499, '6_months': 899, '1_year': 1499 }, 1500, 'High-speed literature synthesis & citation checking for active university researchers.');
+  const proMeta = getDynamicPlanMeta('pro', { '1_month': 499, '3_months': 1299, '6_months': 2399, '1_year': 3999 }, 3000, 'The complete AI Research Mentor, literature audit & citation suite for PhDs and faculty.');
 
   // Dynamic duration tab badges (computed from live Starter/Pro configs so Starter & Pro never misstate savings)
   const getDurationMaxSaveBadge = (durId) => {
@@ -247,13 +247,13 @@ const Pricing = ({ user, profile }) => {
         { name: `${freeMeta.dailyPdfs} PDF Document Uploads / day (Max ${freeMeta.maxPdfMb} MB each)`, included: true },
         { name: 'Unified Search (250M+ Papers — up to 20 results / search)', included: true },
         { name: 'Writing Studio: 600-word AI & Originality Checks (0 Zaps)', included: true },
-        { name: 'Writing Studio: 2 Free Paragraph Polishes / day (250 words)', included: true },
+        { name: 'Editorial Clarity & Citation Checks (2 revisions / day, 250w)', included: true },
         { name: '1 Free Study Group (up to 3 seats, 50 MB vault)', included: true },
         { name: 'APA, BibTeX, Word & PDF Exports', included: true },
         { name: 'Open Data Hub: 1 Preview AI Dataset Topic', included: true },
         { name: 'Standard Search Speed (5-min Post-Fetch Cooldown)', included: true },
         { name: 'Advanced Search Filters (Date Range & Sort)', included: false },
-        { name: 'Writing Studio Full-Chapter (10,000w) & Fair-Use Polishing', included: false },
+        { name: 'Full-Chapter Originality & Editorial Clarity Checks (10,000w)', included: false },
         { name: 'Python/R Dataset Starter Code Generator', included: false },
         { name: 'Deep Reasoning Research Agent Mode', included: false }
       ],
@@ -279,7 +279,7 @@ const Pricing = ({ user, profile }) => {
         { name: 'Up to 100 Papers / search + Advanced Filters', included: true },
         { name: `${starterMeta.dailyPdfs} PDF Document Uploads / day (Max ${starterMeta.maxPdfMb} MB each)`, included: true },
         { name: 'Fast Search (1-min Post-Fetch Cooldown)', included: true },
-        { name: 'Writing Studio: 10,000-word Checks + Fair-Use Polishing (0 extra Zaps)', included: true },
+        { name: '10,000-word Originality & Citation Clarity Checks (0 extra Zaps)', included: true },
         { name: 'Personalized Research Interests & Weekly Digest Email', included: true },
         { name: 'Full 2D/3D Mindmap & Chart Visualizations', included: true },
         { name: 'Open Data Hub: Full 3 AI Topics + Research Gaps & Models', included: true },
@@ -310,7 +310,7 @@ const Pricing = ({ user, profile }) => {
         { name: 'Instant Search (0s Cooldown, up to 100 papers / search)', included: true },
         { name: `${proMeta.dailyPdfs} PDF Document Uploads / day (Max ${proMeta.maxPdfMb} MB each)`, included: true },
         { name: 'Deep Reasoning Effort & Systematic Evidence Matrix', included: true },
-        { name: 'Full Writing Studio (10,000w Checks + Fair-Use Polishing)', included: true },
+        { name: 'Full Originality, Citation Integrity & Clarity Checker (10,000w)', included: true },
         { name: 'Verified Evidence Screening & Retraction Alerts', included: true },
         { name: 'News AI Summaries (Free) & Academy AI Mentor Access', included: true },
         { name: 'Open Data Hub: Full 3 AI Topics + Gaps + Starter Code', included: true },
@@ -747,18 +747,18 @@ const Pricing = ({ user, profile }) => {
                   <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                     {/* Search & Literature */}
                     <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">1. Literature Retrieval & Data Sources</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">PubMed / NCBI, arXiv & OpenAlex (250M+ Papers)</td><td className="text-center font-bold text-emerald-600">Full Access</td><td className="text-center font-bold text-emerald-600">Full Access</td><td className="text-center font-bold text-emerald-600">Full Access</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">OpenAlex, Crossref, arXiv &amp; Open Indexes (250M+ Papers)</td><td className="text-center font-bold text-emerald-600">Full Access</td><td className="text-center font-bold text-emerald-600">Full Access</td><td className="text-center font-bold text-emerald-600">Full Access</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Search Speed Queue & Rate Limits</td><td className="text-center">5-min Post-Fetch Cooldown</td><td className="text-center text-blue-600 font-bold">1-min Fast Cooldown</td><td className="text-center text-amber-600 font-bold">0s Instant Dedicated</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">SJR Journal Quality & Quartiles (Q1-Q4)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
 
                     {/* AI Compute */}
-                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">2. Research Agent &amp; Writing Studio</td></tr>
+                    <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">2. Research Agent, Citation &amp; Clarity Tools</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Compute Credits (Zaps, Refreshed Every 7 Days)</td><td className="text-center font-bold">{freeMeta.credits.toLocaleString('en-US')} / week</td><td className="text-center font-bold text-blue-600">{starterMeta.credits.toLocaleString('en-US')} / week</td><td className="text-center font-bold text-amber-600">{proMeta.credits.toLocaleString('en-US')} / week</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Papers per Search &amp; Advanced Filters</td><td className="text-center">20 results (Basic)</td><td className="text-center font-bold text-blue-600">100 + Filters</td><td className="text-center font-bold text-amber-600">100 + Filters</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Topic Coaching &amp; Paper Shortlist Discovery</td><td className="text-center font-bold text-emerald-600">0 Zaps</td><td className="text-center font-bold text-emerald-600">0 Zaps</td><td className="text-center font-bold text-emerald-600">0 Zaps</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Deep Reasoning Effort &amp; Evidence Verification</td><td className="text-center text-slate-300">—</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Dedicated Model</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Writing Studio: AI Pattern &amp; Originality Checks</td><td className="text-center">600 words / run</td><td className="text-center font-bold text-blue-600">10,000 words / run</td><td className="text-center font-bold text-amber-600">10,000 words / run</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Writing Studio: Natural Academic Polisher</td><td className="text-center">2 / day (250w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Originality &amp; Pattern Pre-Check</td><td className="text-center">600 words / run</td><td className="text-center font-bold text-blue-600">10,000 words / run</td><td className="text-center font-bold text-amber-600">10,000 words / run</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Citation-Safe Editorial Clarity Checker</td><td className="text-center">2 / day (250w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td><td className="text-center font-bold text-emerald-600">Fair-Use Unlimited (2,500w)</td></tr>
 
                     {/* Visual Intelligence */}
                     <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">3. Visual Analytics &amp; Retention</td></tr>
@@ -774,7 +774,7 @@ const Pricing = ({ user, profile }) => {
 
                     {/* Open Research Data Hub */}
                     <tr className="bg-slate-50/40"><td colSpan={4} className="py-2.5 px-6 font-black text-[10px] text-slate-500 uppercase tracking-widest">5. Open Research Data Hub</td></tr>
-                    <tr><td className="py-3 px-6 font-semibold">Dataset Search (Zenodo, HuggingFace, Dataverse, NCBI GEO)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> 1.8M+ Datasets</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Full Access</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Priority Access</td></tr>
+                    <tr><td className="py-3 px-6 font-semibold">Dataset Search (Zenodo, HuggingFace, Harvard Dataverse, OpenML)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> 1.8M+ Datasets</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Full Access</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Priority Access</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">AI Thesis Topic Generator</td><td className="text-center">1 Preview Topic</td><td className="text-center font-bold text-blue-600">3 Full Topics + Gaps</td><td className="text-center font-bold text-amber-600">3 Full Topics + Gaps + Models</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Python / R Starter Code Generator</td><td className="text-center text-slate-300">—</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Pandas &amp; Tidyverse</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /> Pandas &amp; Tidyverse</td></tr>
                     <tr><td className="py-3 px-6 font-semibold">Dataset Download (Direct from Source CDN)</td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td><td className="text-center font-bold text-emerald-600"><Check size={14} className="inline" /></td></tr>
@@ -849,7 +849,7 @@ const Pricing = ({ user, profile }) => {
                     type="text" 
                     value={labInquiry.institutionName} 
                     onChange={e => setLabInquiry({...labInquiry, institutionName: e.target.value})}
-                    placeholder="e.g. University of Dhaka Bioinformatics Lab"
+                    placeholder="e.g. University of Dhaka Computer Science Lab"
                     className="w-full text-xs p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 text-slate-900"
                   />
                 </div>

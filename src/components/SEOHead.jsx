@@ -11,7 +11,7 @@ const BASE_URL = 'https://scholarhub-ai.com';
 export default function SEOHead({
   title = 'ScholarHub AI | AI Literature Review Assistant & Academic Paper Search',
   description = 'Search 250M+ peer-reviewed papers free, generate evidence-backed literature reviews, check writing integrity, and collaborate on ScholarHub AI.',
-  keywords = 'AI literature review assistant, free academic paper search, systematic review evidence table generator, citation-locked academic polisher, ScholarHub AI',
+  keywords = 'AI literature review assistant, free academic paper search, systematic review evidence table generator, citation management software, academic originality checker, ScholarHub AI',
   canonicalPath,
   robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
   ogType = 'website',

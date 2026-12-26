@@ -294,7 +294,7 @@ export default function LabAI() {
         <form onSubmit={handleSendMessage} className="p-3 border-t border-[#E5E5DF] bg-[#FAFAF8] flex items-center gap-2">
           <input
             type="text"
-            placeholder="Ask research questions, synthesize papers, or request bioinformatics pipelines..."
+            placeholder="Ask research questions, synthesize papers, or request literature analysis pipelines..."
             value={promptInput}
             onChange={(e) => setPromptInput(e.target.value)}
             disabled={chatting}

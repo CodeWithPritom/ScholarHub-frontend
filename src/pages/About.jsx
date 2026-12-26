@@ -14,7 +14,7 @@ const About = () => {
     { category: "Frontend Engine", tech: "React, Vite, Tailwind CSS, Framer Motion", icon: <Layers size={24} className="text-blue-500" /> },
     { category: "Backend Architecture", tech: "Python, FastAPI, Uvicorn", icon: <Terminal size={24} className="text-emerald-500" /> },
     { category: "Database & Security", tech: "Supabase (PostgreSQL), Turnstile", icon: <ShieldCheck size={24} className="text-amber-500" /> },
-    { category: "AI & Data Pipelines", tech: "Groq (Llama 3.1 8B), NCBI, arXiv, OpenAlex", icon: <Zap size={24} className="text-purple-500" /> }
+    { category: "AI & Data Pipelines", tech: "OpenAlex, Crossref, arXiv, DOAJ, & Multi-Model AI", icon: <Zap size={24} className="text-purple-500" /> }
   ]
 
   return (

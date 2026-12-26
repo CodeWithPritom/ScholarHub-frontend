@@ -79,7 +79,7 @@ export const SCIENTIFIC_SKILLS = [
     badgeColor: 'bg-teal-50 text-teal-700 border-teal-200',
     accentColor: '#14b8a6',
     description: 'Interactive D3.js force-directed graph illustrating paper citations, co-citations, and author links.',
-    promptTemplate: '@d3 Render co-citation network graph of top papers on CRISPR-Cas9 genome editing.',
+    promptTemplate: '@d3 Render co-citation network graph of top papers on transformer quantization.',
     keywords: ['d3', 'citation', 'network', 'co-citation', 'graph', 'bibliometrics', 'paper links']
   },
   {
@@ -92,7 +92,7 @@ export const SCIENTIFIC_SKILLS = [
     badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
     accentColor: '#f59e0b',
     description: 'Render interactive bar, line, scatter, and histogram charts using ECharts engine.',
-    promptTemplate: '@chart Compare efficacy rates of mRNA vs Viral Vector vaccines across clinical trials.',
+    promptTemplate: '@chart Compare efficiency rates of lithium-ion vs solid-state grid storage across energy benchmarks.',
     keywords: ['chart', 'bar', 'line', 'scatter', 'data', 'statistics', 'histogram', 'comparison']
   },
   {
@@ -104,8 +104,8 @@ export const SCIENTIFIC_SKILLS = [
     iconName: 'Workflow',
     badgeColor: 'bg-violet-50 text-violet-700 border-violet-200',
     accentColor: '#8b5cf6',
-    description: 'Render Mermaid.js architecture diagrams, clinical trial workflows, and process flowcharts.',
-    promptTemplate: '@flowchart Diagram the double-blind randomized clinical trial protocol for drug candidate X.',
+    description: 'Render Mermaid.js architecture diagrams, experimental workflows, and process flowcharts.',
+    promptTemplate: '@flowchart Diagram the systematic literature screening and evaluation workflow for benchmark study X.',
     keywords: ['flowchart', 'diagram', 'mermaid', 'process', 'workflow', 'architecture', 'protocol']
   },
   {
@@ -131,7 +131,7 @@ export const SCIENTIFIC_SKILLS = [
     badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     accentColor: '#4f46e5',
     description: 'Determine exact statistical tests (t-test, ANOVA, Mann-Whitney, Regression, Cox survival), assumption checks & APA 7th reporting templates.',
-    promptTemplate: '@stats Recommend the correct statistical test for comparing drug efficacy across 3 patient groups with skewed data.',
+    promptTemplate: '@stats Recommend the correct statistical test for comparing model latency across 3 hardware architectures with skewed data.',
     keywords: ['stats', 'statistics', 'ttest', 't-test', 'anova', 'regression', 'mann-whitney', 'kruskal-wallis', 'p-value', 'power analysis', 'sample size', 'hypothesis']
   },
   {

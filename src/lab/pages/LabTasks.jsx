@@ -239,7 +239,7 @@ export default function LabTasks() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Perform CRISPR Cas9 knockout assay"
+                  placeholder="e.g. Benchmark quantized transformer latency on edge nodes"
                   value={taskForm.title}
                   onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
                   className="w-full px-3 py-2 border border-[#E5E5DF] rounded-lg text-xs"

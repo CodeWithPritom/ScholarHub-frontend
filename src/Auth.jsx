@@ -453,7 +453,7 @@ const Auth = () => {
           <div className="space-y-6">
             <div className="flex items-start gap-4">
               <div className="p-2.5 bg-indigo-500/10 border border-indigo-500/20 rounded-2xl text-indigo-400 shrink-0"><Database size={20} /></div>
-              <div><h4 className="font-bold text-white text-sm">Multi-Source APIs</h4><p className="text-xs text-slate-600 mt-1 font-medium leading-relaxed">Unified access to NCBI, arXiv, OpenAlex.</p></div>
+              <div><h4 className="font-bold text-white text-sm">Multi-Source APIs</h4><p className="text-xs text-slate-600 mt-1 font-medium leading-relaxed">Unified access to OpenAlex, Crossref, arXiv.</p></div>
             </div>
             <div className="flex items-start gap-4">
               <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl text-emerald-400 shrink-0"><Sparkles size={20} /></div>
@@ -1044,7 +1044,7 @@ const Auth = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center text-center">
               <div className="p-3 bg-indigo-50 text-indigo-500 rounded-2xl mb-4"><Database size={22} /></div>
               <h4 className="font-bold text-[#171717] text-[14px]">Multi-Source APIs</h4>
-              <p className="text-[12px] text-slate-700 mt-1.5 font-medium leading-snug">NCBI, arXiv, OpenAlex.</p>
+              <p className="text-[12px] text-slate-700 mt-1.5 font-medium leading-snug">OpenAlex, Crossref, arXiv.</p>
             </div>
             <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center text-center">
               <div className="p-3 bg-blue-50 text-blue-500 rounded-2xl mb-4"><ShieldCheck size={22} /></div>

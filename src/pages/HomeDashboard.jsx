@@ -250,7 +250,7 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout}>
       <SEOHead
         title="Home | ScholarHub AI"
-        description="Your academic research home: search verified papers, launch Research Agent, polish drafts, and track scholarships."
+        description="Your academic research home: search verified papers, launch Research Agent, audit citations and clarity, and track scholarships."
         canonicalPath="/"
       />
 
@@ -395,12 +395,12 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
                     Writing Studio
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Check AI phrasing patterns and polish text without breaking citations.
+                    Check originality and manuscript clarity without breaking citations.
                   </p>
                 </div>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#315CFF]">
-                <span>Check &amp; Polish</span>
+                <span>Check Clarity</span>
                 <ArrowRight size={13} />
               </span>
             </Link>
@@ -814,7 +814,7 @@ const HomeDashboard = ({ user, profile, onLogout }) => {
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                    <span className="tabular-nums">10,000-word Writing Studio scans + fair-use polishing</span>
+                    <span className="tabular-nums">10,000-word originality &amp; editorial clarity checks</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />

@@ -60,7 +60,7 @@ const AcademyFeature = ({ user, profile, onLogout, liveUsersCount }) => {
             transition={{ duration: 0.4, delay: 0.1 }}
             className="text-xl sm:text-2xl text-slate-650 max-w-3xl mx-auto font-normal leading-relaxed"
           >
-            Master the art of scientific research. Participate in structured academic writing modules and receive real-time evaluations from an interactive AI Mentor.
+            Master the art of scientific research. Participate in structured research methodology and citation modules and receive real-time evaluations from an interactive AI Mentor.
           </motion.p>
 
           <motion.div
@@ -108,10 +108,10 @@ const AcademyFeature = ({ user, profile, onLogout, liveUsersCount }) => {
           <motion.div variants={itemVariants} className="space-y-6">
             <h2 className="text-3xl font-extrabold text-[#171717] tracking-tight">Structured Feedback Over Passive Learning</h2>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
-              Academics spend years writing drafts without interactive line-by-line feedback. The Guided Research Academy provides a feedback-driven workspace. Users write research proposals, select target journals, and compose drafts directly inside our text sandbox.
+              Academics spend years navigating literature without interactive line-by-line feedback. The Guided Research Academy provides a feedback-driven workspace. Users practice literature screening checklists, citation formatting, and research methodology exercises inside our guided sandbox.
             </p>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
-              The AI Mentor analyzes style, citations consistency, and grammatical layout constraints instantly, providing suggestions to refine your scholarly tone.
+              The AI Mentor reviews structure, citation consistency, and methodological rigor instantly, helping learners build strong scholarly habits.
             </p>
           </motion.div>
 
@@ -162,8 +162,8 @@ const AcademyFeature = ({ user, profile, onLogout, liveUsersCount }) => {
             </div>
             <div className="bg-white border border-[#E5E5DF] rounded-xl p-8 space-y-3 hover:border-slate-350 transition-colors shadow-2xs">
               <span className="text-xs font-black text-rose-650 uppercase tracking-widest block">Step 02</span>
-              <h4 className="text-lg font-bold text-[#171717]">Write Exercises</h4>
-              <p className="text-sm text-slate-600 leading-relaxed font-normal">Draft your literature search terms or proposal text inside the active sandbox.</p>
+              <h4 className="text-lg font-bold text-[#171717]">Practice Exercises</h4>
+              <p className="text-sm text-slate-600 leading-relaxed font-normal">Practice structured literature search strings and citation outlines inside the active sandbox.</p>
             </div>
             <div className="bg-white border border-[#E5E5DF] rounded-xl p-8 space-y-3 hover:border-slate-350 transition-colors shadow-2xs">
               <span className="text-xs font-black text-rose-650 uppercase tracking-widest block">Step 03</span>

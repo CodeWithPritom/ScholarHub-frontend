@@ -108,7 +108,7 @@ const VisionRagFeature = ({ user, profile, onLogout, liveUsersCount }) => {
           <motion.div variants={itemVariants} className="space-y-6">
             <h2 className="text-3xl font-extrabold text-[#171717] tracking-tight">Accessing Trapped Visual Data</h2>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
-              Scientific papers express crucial data through visual channels (e.g. survival curve charts, chemical sequence diagrams, and flow structures). Standard search engines treat PDFs as raw text strings, neglecting these diagrams. Vision RAG resolves this mismatch by executing layouts analysis to separate visual blocks from text bounds.
+              Scientific papers express crucial data through visual channels (e.g. benchmark performance charts, econometric plots, and system architecture diagrams). Standard search engines treat PDFs as raw text strings, neglecting these diagrams. Vision RAG resolves this mismatch by executing layouts analysis to separate visual blocks from text bounds.
             </p>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
               Our Multi-Modal parser processes visual components through an image describer model, indexing coordinates and summaries so you can query or isolate any figure inside your research workflow.

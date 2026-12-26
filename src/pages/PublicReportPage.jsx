@@ -503,7 +503,7 @@ export default function PublicReportPage({ user: propUser }) {
               type="text"
               value={followUpPrompt}
               onChange={(e) => setFollowUpPrompt(e.target.value)}
-              placeholder="e.g., Compare dataset sample sizes across these studies or find recent 2025 clinical validations..."
+              placeholder="e.g., Compare dataset sample sizes across these studies or find recent 2025 benchmark validations..."
               className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium outline-none focus:border-[#315CFF] focus:bg-white"
             />
             <button

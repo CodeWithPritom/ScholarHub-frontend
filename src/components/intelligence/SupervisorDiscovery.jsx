@@ -69,7 +69,7 @@ const SupervisorDiscovery = () => {
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder="Search by topic (e.g. CRISPR Gene Editing, Nanomedicine, Quantum Computing)..."
+              placeholder="Search by topic (e.g. Renewable Energy Grids, Machine Learning, Econometrics)..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full bg-slate-800/90 border border-slate-700 rounded-xl py-3 pl-10 pr-4 text-xs font-bold text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-inner"

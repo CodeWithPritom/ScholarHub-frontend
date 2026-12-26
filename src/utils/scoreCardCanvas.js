@@ -65,7 +65,7 @@ export function downloadWritingScoreCardPng({
   // Before Score
   ctx.fillStyle = '#94A3B8';
   ctx.font = 'bold 18px Inter, Segoe UI, Arial, sans-serif';
-  ctx.fillText('BEFORE POLISH (AI PATTERN)', 116, 315);
+  ctx.fillText('BEFORE CLARITY CHECK (PATTERN)', 116, 315);
   ctx.fillStyle = '#FDA4AF';
   ctx.font = '900 68px Inter, Segoe UI, Arial, sans-serif';
   ctx.fillText(`${beforeScore}%`, 116, 398);
@@ -78,7 +78,7 @@ export function downloadWritingScoreCardPng({
   // After Score
   ctx.fillStyle = '#34D399';
   ctx.font = 'bold 18px Inter, Segoe UI, Arial, sans-serif';
-  ctx.fillText('AFTER ACADEMIC POLISH', 442, 315);
+  ctx.fillText('AFTER CLARITY CHECK', 442, 315);
   ctx.fillStyle = '#34D399';
   ctx.font = '900 68px Inter, Segoe UI, Arial, sans-serif';
   ctx.fillText(`${afterScore}%`, 442, 398);

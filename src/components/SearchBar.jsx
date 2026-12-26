@@ -36,7 +36,7 @@ const SearchBar = ({
             </div>
             <input
               type="text"
-              placeholder="Search 250M+ papers, preprints, datasets & DOIs (e.g. 10.1038/..., CRISPR, mRNA vaccine)..."
+              placeholder="Search 250M+ papers, preprints, datasets & DOIs (e.g. 10.1109/..., transformer quantization, grid storage)..."
               className="w-full pl-11 pr-3 py-3 md:py-4 bg-transparent outline-none text-slate-900 font-semibold placeholder:text-slate-400 border-none focus:ring-0"
               value={searchTerm}
               onChange={handleSearchInput}
@@ -58,7 +58,7 @@ const SearchBar = ({
                   <div className="px-4 py-2 border-b border-slate-50">
                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
                       <Database size={10} />
-                      PubMed Suggestions
+                      Academic Query Suggestions
                     </span>
                   </div>
                   {suggestions.map((term, idx) => (

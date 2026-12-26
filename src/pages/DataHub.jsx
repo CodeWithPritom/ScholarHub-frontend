@@ -1,7 +1,7 @@
 /**
  * DataHub.jsx — Open Research Data Hub
  * Dedicated page at /datasets for searching, discovering, and analyzing
- * open-access scientific datasets across Zenodo, HuggingFace, Harvard Dataverse, and NCBI GEO.
+ * open-access scientific datasets across Zenodo, HuggingFace, Harvard Dataverse, and OpenML.
  * 
  * Integrated into WorkspaceLayout like Academy & Opportunity Hubs.
  * Accessible to both guest (unauthenticated) and authenticated users.
@@ -29,14 +29,14 @@ import { resolveEffectiveTier } from '../utils/workspaceCache';
 
 // ─── Trending discovery pills ───
 const TRENDING_PILLS = [
-  { label: 'COVID-19', query: 'COVID-19', icon: '🧬' },
+  { label: 'Solar Grid Energy', query: 'renewable solar energy grid', icon: '⚡' },
   { label: 'Machine Learning', query: 'machine learning', icon: '🤖' },
   { label: 'Climate Change', query: 'climate change temperature', icon: '🌍' },
-  { label: 'Genomics', query: 'genomics RNA-seq', icon: '🧪' },
+  { label: 'Computer Vision', query: 'computer vision image benchmark', icon: '👁️' },
   { label: 'NLP', query: 'natural language processing', icon: '📝' },
   { label: 'Economics', query: 'economics GDP', icon: '📊' },
   { label: 'Customer Churn', query: 'customer churn prediction', icon: '📈' },
-  { label: 'Chest X-Ray', query: 'chest x-ray medical imaging', icon: '🫁' },
+  { label: 'Econometrics', query: 'macroeconomic panel data', icon: '📐' },
 ];
 
 const DataHub = ({ user, profile, onLogout }) => {
@@ -333,7 +333,7 @@ const DataHub = ({ user, profile, onLogout }) => {
     "@type": "DataCatalog",
     "name": "Open Research Data Hub — ScholarHub AI",
     "url": "https://scholarhub-ai.com/datasets",
-    "description": "Search and discover 1.8M+ open-access scientific datasets from Zenodo, Hugging Face, Harvard Dataverse, and NCBI GEO. AI-powered research topic generation and starter code.",
+    "description": "Search and discover 1.8M+ open-access scientific datasets from Zenodo, Hugging Face, Harvard Dataverse, and OpenML. AI-powered research topic generation and starter code.",
     "provider": {
       "@type": "Organization",
       "name": "ScholarHub AI",
@@ -345,7 +345,7 @@ const DataHub = ({ user, profile, onLogout }) => {
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout} hideNav={true}>
       <SEOHead
         title="Open Research Data Hub — Search 1.8M+ Scientific Datasets | ScholarHub AI"
-        description="Discover, analyze, and download open-access research datasets from Zenodo, Hugging Face, Harvard Dataverse, and NCBI GEO. AI thesis topic generation and Python/R starter code."
+        description="Discover, analyze, and download open-access research datasets from Zenodo, Hugging Face, Harvard Dataverse, and OpenML. AI thesis topic generation and Python/R starter code."
         canonicalPath="/datasets"
         schemaJson={hubSchema}
       />
@@ -373,7 +373,7 @@ const DataHub = ({ user, profile, onLogout }) => {
               Search <span className="text-[#315CFF]">1.8M+</span> Scientific Datasets
             </h1>
             <p className="text-sm md:text-base text-slate-500 max-w-2xl mx-auto leading-relaxed">
-              Discover open-access datasets across 6 live repositories: Zenodo (CERN), Hugging Face, Harvard Dataverse, NCBI GEO, Figshare, and Dryad.
+              Discover open-access datasets across 6 live repositories: Zenodo (CERN), Hugging Face, Harvard Dataverse, OpenML, Figshare, and Dryad.
               Generate publishable thesis topics and instant Python/R loading code.
             </p>
 
@@ -383,7 +383,7 @@ const DataHub = ({ user, profile, onLogout }) => {
                 { name: 'Zenodo (CERN)', icon: Globe, color: 'text-blue-600' },
                 { name: 'Hugging Face', icon: Database, color: 'text-amber-600' },
                 { name: 'Harvard Dataverse', icon: Beaker, color: 'text-red-600' },
-                { name: 'NCBI GEO', icon: FileSpreadsheet, color: 'text-emerald-600' },
+                { name: 'OpenML', icon: FileSpreadsheet, color: 'text-emerald-600' },
                 { name: 'Figshare', icon: Globe, color: 'text-cyan-600' },
                 { name: 'Dryad Data', icon: Beaker, color: 'text-teal-600' },
               ].map((src) => (
@@ -410,7 +410,7 @@ const DataHub = ({ user, profile, onLogout }) => {
                 value={query}
                 onChange={(e) => handleSearchInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Search datasets — e.g., 'COVID-19 chest x-ray', 'climate change temperature CSV'..."
+                placeholder="Search datasets — e.g., 'renewable energy grid', 'climate change temperature CSV'..."
                 className="w-full pl-11 pr-28 py-4 bg-white border border-[#E5E5DF] rounded-2xl text-sm font-medium text-[#171717] placeholder:text-slate-400 focus:border-[#315CFF] focus:ring-2 focus:ring-[#315CFF]/10 outline-none transition-all shadow-sm"
                 autoFocus
               />
@@ -549,7 +549,7 @@ const DataHub = ({ user, profile, onLogout }) => {
                 <h3 className="text-base font-bold text-[#171717] mb-1">No Datasets Found</h3>
                 <p className="text-xs text-slate-500 max-w-sm">
                   Try a different search term or adjust your filters. 
-                  Open datasets are available across biomedical, AI/ML, climate, economics, and more.
+                  Open datasets are available across computer science, renewable energy, climate, economics, engineering, and more.
                 </p>
               </div>
               <button

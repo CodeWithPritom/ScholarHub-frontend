@@ -72,7 +72,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
               <h2 className="text-xl font-bold text-[#0F172A]">1. Overview & Privacy Commitment</h2>
             </div>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              ScholarHub AI is built specifically for researchers, educators, students, and academic professionals. We treat the confidentiality of your scientific research, unpublished manuscripts, and personal information as top priorities.
+              ScholarHub AI is strictly a software productivity tool for academic literature organization, citation management, and research workflow management — it is intended solely for scholarly reference management and is not designed for storing regulated personal or confidential records. We treat the confidentiality of your research notes, uploaded manuscripts, and account information as top priorities.
             </p>
             <div className="bg-emerald-50/70 border border-emerald-200 p-4 rounded-xl text-xs sm:text-sm text-emerald-950 space-y-1.5 font-medium">
               <p>• <strong>Zero AI Model Training:</strong> Your private uploaded manuscripts and search questions are never used to train public AI foundation models.</p>
@@ -124,7 +124,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
               We process your data strictly to fulfill academic research workflows and ensure service quality:
             </p>
             <ul className="list-disc pl-6 text-sm sm:text-base text-slate-700 space-y-2">
-              <li>Executing literature searches across open-access databases (PubMed, arXiv, OpenAlex, etc.).</li>
+              <li>Executing literature searches across open-access academic indexes (OpenAlex, Crossref, arXiv, DOAJ, etc.).</li>
               <li>Generating AI summaries, comparative synthesis matrixes, and citation references.</li>
               <li>Managing your account status, weekly compute credits (Zaps), and subscription validity.</li>
               <li>Sending essential service notifications (such as plan upgrade confirmations and expiry reminders).</li>

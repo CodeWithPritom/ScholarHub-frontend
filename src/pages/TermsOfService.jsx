@@ -98,7 +98,7 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               <h2 className="text-xl font-bold text-[#0F172A]">3. Description of Platform Services</h2>
             </div>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              ScholarHub AI provides researchers, students, and academics with tools to discover, organize, analyze, and synthesize scientific literature across multiple disciplines. Our features include federated search across open-access academic databases, AI-assisted summaries, PRISMA extraction tables, citation generators, and document analysis tools.
+              ScholarHub AI is strictly a software productivity tool for academic literature organization, citation management, and research workflow management across disciplines. Our features include federated search across open-access scholarly indexes, citation-grounded literature summaries, evidence comparison tables, bibliography exporters, and document organization tools.
             </p>
           </div>
 
@@ -132,7 +132,7 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
             <ul className="list-disc pl-6 text-sm sm:text-base text-slate-700 space-y-2">
               <li><strong>Research Assistance:</strong> Generated summaries, synthesis matrixes, and extracted data are designed as research aids and should not be treated as final peer-reviewed scientific findings.</li>
               <li><strong>Author Verification:</strong> Researchers are responsible for independently verifying all citations, quantitative numbers, and conclusions before publishing or relying upon them.</li>
-              <li><strong>No Medical or Legal Advice:</strong> Content generated across biomedical or specialized fields is for academic research only and does not constitute certified clinical guidelines, medical diagnoses, or formal legal advice.</li>
+              <li><strong>Software Productivity Scope:</strong> ScholarHub AI is strictly a software productivity tool for academic literature organization, citation management, research auditing, and workspace organization. It is intended solely for organizing scholarly references and does not provide regulated professional advice or author original academic submissions.</li>
             </ul>
           </div>
 
@@ -190,7 +190,8 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               <li>Attempt to reverse-engineer, decompile, or copy the platform's software or AI pipelines.</li>
               <li>Bypass rate limits, payment gateways, or subscription access controls.</li>
               <li>Upload malicious code, viruses, or prompt-injection payloads.</li>
-              <li>Upload content that violates copyright laws or unconsented personal medical records.</li>
+              <li>Upload content that violates copyright laws, institutional honor codes, or third-party personal privacy rights.</li>
+              <li>Use the platform for academic dishonesty, plagiarism, or submitting unverified outputs as original scholarly work.</li>
             </ul>
           </div>
 
@@ -203,7 +204,7 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               <h2 className="text-xl font-bold text-[#0F172A]">9. Open-Access Academic Data Sources</h2>
             </div>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              ScholarHub AI queries public and open-access academic repositories, including PubMed/NCBI, arXiv, OpenAlex, Crossref, Europe PMC, and Unpaywall. External papers, abstracts, and metadata remain the property of their respective authors and publishers and are surfaced under educational fair-use principles.
+              ScholarHub AI queries public and open-access academic repositories, including OpenAlex, Crossref, arXiv, DOAJ, DataCite, Zenodo, and Unpaywall. External papers, abstracts, and metadata remain the property of their respective authors and publishers and are surfaced under educational fair-use principles.
             </p>
           </div>
 

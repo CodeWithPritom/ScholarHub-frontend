@@ -773,7 +773,7 @@ const ResearchLab = ({ user, profile, onLogout }) => {
                       <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center space-y-2">
                         <p className="text-sm font-bold text-slate-700">No shared reports or drafts yet</p>
                         <p className="text-xs text-slate-500 max-w-md mx-auto">
-                          Run a review in <strong>Research Agent</strong> or polish a section in <strong>Writing Studio</strong>, then click <strong>Share to Lab</strong> in one click.
+                          Run a review in <strong>Research Agent</strong> or verify citations in <strong>Writing Studio</strong>, then click <strong>Share to Lab</strong> in one click.
                         </p>
                       </div>
                     ) : (

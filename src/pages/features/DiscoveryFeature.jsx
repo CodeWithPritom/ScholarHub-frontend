@@ -60,7 +60,7 @@ const DiscoveryFeature = ({ user, profile, onLogout, liveUsersCount }) => {
             transition={{ duration: 0.4, delay: 0.1 }}
             className="text-xl sm:text-2xl text-slate-650 max-w-3xl mx-auto font-normal leading-relaxed"
           >
-            Access the world's academic literature in one search. We query NCBI, PubMed, arXiv, and OpenAlex simultaneously, filtering preprints and duplicates.
+            Access the world's academic literature in one search. We query OpenAlex, Crossref, arXiv, and DOAJ simultaneously, filtering preprints and duplicates.
           </motion.p>
 
           <motion.div
@@ -108,7 +108,7 @@ const DiscoveryFeature = ({ user, profile, onLogout, liveUsersCount }) => {
           <motion.div variants={itemVariants} className="space-y-6">
             <h2 className="text-3xl font-extrabold text-[#171717] tracking-tight">The Challenge of Fragmented Libraries</h2>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
-              Academics waste hours running separate searches on arXiv for preprints, PubMed for biomedical papers, and OpenAlex for general citations. This setup risks missing connections between different disciplines. ScholarHub resolves this by querying all indices simultaneously and returning a single feed.
+              Academics waste hours running separate searches on arXiv for computer science and physics preprints, Crossref for publisher DOIs, and OpenAlex for global citation graphs. This setup risks missing connections between different disciplines. ScholarHub resolves this by querying all indices simultaneously and returning a single feed.
             </p>
             <p className="text-base sm:text-lg text-slate-650 leading-relaxed font-normal">
               Our backend dispatch brokers translate search queries into native parameters for each provider API, de-duplicating matches based on DOI signatures and filtering out predatory journals instantly.
@@ -163,7 +163,7 @@ const DiscoveryFeature = ({ user, profile, onLogout, liveUsersCount }) => {
             <div className="bg-white border border-[#E5E5DF] rounded-xl p-8 space-y-3 hover:border-slate-350 transition-colors shadow-2xs">
               <span className="text-xs font-black text-emerald-600 uppercase tracking-widest block">Step 02</span>
               <h4 className="text-lg font-bold text-[#171717]">Select Repositories</h4>
-              <p className="text-sm text-slate-600 leading-relaxed font-normal">Choose target directories (e.g. arXiv, PubMed, NCBI) or select 'Universal Query' to search all.</p>
+              <p className="text-sm text-slate-600 leading-relaxed font-normal">Choose target directories (e.g. OpenAlex, Crossref, arXiv) or select 'Universal Query' to search all.</p>
             </div>
             <div className="bg-white border border-[#E5E5DF] rounded-xl p-8 space-y-3 hover:border-slate-350 transition-colors shadow-2xs">
               <span className="text-xs font-black text-emerald-600 uppercase tracking-widest block">Step 03</span>

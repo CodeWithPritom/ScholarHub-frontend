@@ -224,7 +224,7 @@ const PressReleaseDetail = ({ user, profile, onLogout, liveUsersCount }) => {
               University scholars and graduate researchers worldwide face severe structural inefficiencies when reviewing scientific literature:
             </p>
             <ul className="list-disc pl-5 space-y-1 text-sm text-slate-600 font-medium">
-              <li><strong>Repository Fragmentation:</strong> Critical scientific discoveries are scattered across isolated databases—including NCBI PubMed for medical sciences, arXiv for physics and computer science, and OpenAlex for global citation graphs.</li>
+              <li><strong>Repository Fragmentation:</strong> Critical scientific discoveries are scattered across isolated databases—including arXiv for computer science and physics, Crossref and DOAJ for peer-reviewed journals, and OpenAlex for global citation graphs.</li>
               <li><strong>AI Citation Hallucination:</strong> Mainstream generic AI chat models frequently invent fake paper titles, non-existent author names, and broken DOIs, making ungrounded AI outputs unsuitable for peer-reviewed academic citations.</li>
               <li><strong>Manual Synthesis Bottleneck:</strong> Manually reading, cross-comparing methodologies, and extracting sample metrics across 40+ papers routinely requires weeks of manual effort.</li>
             </ul>
@@ -236,7 +236,7 @@ const PressReleaseDetail = ({ user, profile, onLogout, liveUsersCount }) => {
               ScholarHub AI addresses these bottlenecks by coupling federated literature aggregation with a deterministic <strong>Source-Grounded Retrieval-Augmented Generation (RAG)</strong> pipeline.
             </p>
             <p>
-              Instead of querying single databases in isolation, ScholarHub AI initiates concurrent asynchronous search queries across PubMed, arXiv, and OpenAlex. The retrieved records are automatically deduplicated by title similarity and DOI matching, enriched with citation statistics, and classified with <strong>SCImago Journal Rank (SJR) quartile ratings (Q1–Q4)</strong> directly from a local pre-indexed dataset.
+              Instead of querying single databases in isolation, ScholarHub AI initiates concurrent asynchronous search queries across OpenAlex, Crossref, arXiv, and DOAJ. The retrieved records are automatically deduplicated by title similarity and DOI matching, enriched with citation statistics, and classified with <strong>SCImago Journal Rank (SJR) quartile ratings (Q1–Q4)</strong> directly from a local pre-indexed dataset.
             </p>
 
             <h3 className="text-lg font-black text-slate-900 border-b border-slate-100 pb-1 mt-6">
@@ -245,7 +245,7 @@ const PressReleaseDetail = ({ user, profile, onLogout, liveUsersCount }) => {
             <div className="grid sm:grid-cols-2 gap-3 my-4 not-prose">
               <div className="bg-slate-50 border border-slate-200/80 p-3.5 rounded-2xl">
                 <span className="text-xs font-black text-slate-900 block">⚡ Parallel Search Engine</span>
-                <span className="text-xs text-slate-500">Queries PubMed, arXiv, and OpenAlex concurrently with sub-second cache lookups via Upstash Redis.</span>
+                <span className="text-xs text-slate-500">Queries OpenAlex, Crossref, arXiv, and DOAJ concurrently with sub-second cache lookups via Upstash Redis.</span>
               </div>
               <div className="bg-slate-50 border border-slate-200/80 p-3.5 rounded-2xl">
                 <span className="text-xs font-black text-slate-900 block">🛡️ Source-Grounded Synthesis</span>
@@ -288,7 +288,7 @@ const PressReleaseDetail = ({ user, profile, onLogout, liveUsersCount }) => {
             <span className="text-xs font-black uppercase tracking-wider text-indigo-400">Official Boilerplate</span>
             <h3 className="text-xl font-black text-white mt-1">About ScholarHub AI</h3>
             <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed mt-2">
-              ScholarHub AI (<a href="https://scholarhub-ai.com" target="_blank" rel="noopener noreferrer" className="text-indigo-300 hover:underline">https://scholarhub-ai.com</a>) is an academic research and literature synthesis platform engineered to make scientific discovery faster and more dependable. By connecting peer-reviewed repositories—including NCBI PubMed, arXiv, OpenAlex, Semantic Scholar, and SCImago Journal Rank—with a source-grounded AI architecture, the platform enables students and faculty to perform rapid literature reviews and export verified citations in seconds. Headquartered in Dhaka, Bangladesh, ScholarHub AI serves researchers, scholars, and academic institutions worldwide.
+              ScholarHub AI (<a href="https://scholarhub-ai.com" target="_blank" rel="noopener noreferrer" className="text-indigo-300 hover:underline">https://scholarhub-ai.com</a>) is an academic research and literature synthesis platform engineered to make scientific discovery faster and more dependable. By connecting peer-reviewed repositories—including OpenAlex, Crossref, arXiv, Semantic Scholar, DOAJ, and SCImago Journal Rank—with a source-grounded AI architecture, the platform enables students and faculty to perform rapid literature reviews and export verified citations in seconds. Headquartered in Dhaka, Bangladesh, ScholarHub AI serves researchers, scholars, and academic institutions worldwide.
             </p>
           </div>
 

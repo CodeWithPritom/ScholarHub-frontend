@@ -335,7 +335,7 @@ const Profile = ({ user }) => {
 
   // 10 Pillars Feature Checklist aligned with real tier access
   const featureChecklist = [
-    { name: 'Multi-Source Discovery Engine (NCBI, PubMed, EuropePMC, arXiv, Semantic Scholar)', free: true, starter: true, pro: true },
+    { name: 'Multi-Source Discovery Engine (OpenAlex, Crossref, arXiv, DOAJ, Semantic Scholar)', free: true, starter: true, pro: true },
     { name: `Weekly Compute Capacity (${profileData.total_credits || 500} Zaps / week)`, free: true, starter: true, pro: true },
     { name: 'Unified Library Storage (Save up to 200 papers)', free: true, starter: true, pro: true },
     { name: 'AI Supervisor & Professor Outreach Architect (Skill #7)', free: true, starter: true, pro: true },

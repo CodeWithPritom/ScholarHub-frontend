@@ -10,10 +10,10 @@ const Resources = () => {
 
   const externalTools = [
     {
-      name: "NCBI PubMed",
-      description: "Access more than 35 million citations for biomedical literature from MEDLINE, life science journals, and online books.",
-      url: "https://pubmed.ncbi.nlm.nih.gov/",
-      badge: "GEB / Pharmacy"
+      name: "OpenAlex",
+      description: "Open-source catalog of 250M+ scholarly works, authors, venues, and citation graphs across all disciplines.",
+      url: "https://openalex.org/",
+      badge: "Universal Index"
     },
     {
       name: "arXiv Global",
@@ -28,10 +28,10 @@ const Resources = () => {
       badge: "Universal Search"
     },
     {
-      name: "WHO Research Database",
-      description: "World Health Organization's primary database tracking worldwide global health literature, clinical trials, and epidemiological data.",
-      url: "https://www.who.int/emergencies/diseases/novel-coronavirus-2019/global-research-on-novel-coronavirus-2019-ncov",
-      badge: "Global Health"
+      name: "Crossref & DOAJ",
+      description: "Global scholarly metadata registry and Directory of Open Access Journals providing verified DOIs and peer-reviewed journal records.",
+      url: "https://www.crossref.org/",
+      badge: "DOI & Open Access"
     },
     {
       name: "Zotero Reference Manager",
@@ -44,11 +44,11 @@ const Resources = () => {
   const docs = [
     {
       title: "1. Database Convergence & Multi-source Search",
-      content: "Search across multiple databases simultaneously. ScholarHub AI aggregates and merges results from NCBI PubMed, arXiv, Europe PMC, OpenAlex, and Crossref into a single, unified research feed regardless of topic."
+      content: "Search across multiple databases simultaneously. ScholarHub AI aggregates and merges results from OpenAlex, Crossref, arXiv, DOAJ, DataCite, and Zenodo into a single, unified research feed regardless of topic."
     },
     {
       title: "2. Executing Smart Queries",
-      content: "Enter keywords, molecular structures, genes, or author names. The platform proxies queries directly to their corresponding APIs and structures the results into our unified clean metadata view."
+      content: "Enter research topics, technical keywords, methodologies, DOIs, or author names. The platform proxies queries directly to their corresponding APIs and structures the results into our unified clean metadata view."
     },
     {
       title: "3. Using AI Features",
@@ -64,7 +64,7 @@ const Resources = () => {
     <div className="min-h-screen bg-slate-50 font-sans selection:bg-blue-100 selection:text-blue-700 flex flex-col">
       <SEOHead
         title="Academic Databases & Research Resources | ScholarHub AI"
-        description="Explore verified academic databases including PubMed, arXiv, OpenAlex, and Europe PMC integrated within ScholarHub AI."
+        description="Explore verified academic databases including OpenAlex, Crossref, arXiv, and DOAJ integrated within ScholarHub AI."
         canonicalPath="/resources"
       />
       

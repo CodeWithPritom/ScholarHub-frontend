@@ -25,7 +25,7 @@ export const COMPANY_FACTS = {
   category: 'Academic Research Technology / EdTech SaaS',
   website: 'https://scholarhub-ai.com',
   primaryRepositories: [
-    'NCBI PubMed (Biomedical sciences via E-Utilities XML)',
+    'Crossref & DOAJ (Peer-reviewed journal metadata & open-access articles)',
     'arXiv (Computer science, physics, mathematics via Atom API)',
     'OpenAlex (Citation graph metadata & open-access indices)',
     'Semantic Scholar (Citation graph enrichment & DOI matching)',
@@ -78,7 +78,7 @@ export const PRESS_RELEASES = [
     id: 'launch-announcement',
     slug: 'scholarhub-ai-launches-ai-powered-research-platform',
     title: 'ScholarHub AI Launches Multi-Repository Academic Discovery Platform with Source-Grounded AI Synthesis',
-    subtitle: 'Developed in Bangladesh, the platform connects PubMed, arXiv, and OpenAlex to deliver source-grounded literature reviews, journal quartile indicators, and interactive concept graphs.',
+    subtitle: 'Developed in Bangladesh, the platform connects OpenAlex, Crossref, arXiv, and DOAJ to deliver source-grounded literature reviews, journal quartile indicators, and interactive concept graphs.',
     date: 'August 22, 2026',
     isoDate: '2026-08-22T00:00:00Z',
     category: 'Platform Launch',
@@ -92,17 +92,17 @@ export const PRESS_RELEASES = [
 
 ### Context and Challenges in Scientific Literature Discovery
 Researchers and students commonly encounter logistical challenges during literature reviews:
-1. **Data Fragmentation:** Relevant studies are distributed across independent repositories—including PubMed for life sciences, arXiv for physics and computing, and OpenAlex for citation graphs.
+1. **Data Fragmentation:** Relevant studies are distributed across independent repositories—including arXiv for computer science and physics, Crossref and DOAJ for peer-reviewed journals, and OpenAlex for citation graphs.
 2. **AI Citation Inaccuracies:** General-purpose AI chat assistants can generate plausible-sounding but fictitious paper titles, incorrect author attributions, or invalid Digital Object Identifiers (DOIs), making unverified outputs unsuitable for formal academic citation.
 3. **Manual Synthesis Overhead:** Cross-referencing methodologies, extracting sample sizes, and identifying unexplored research gaps across multiple papers often requires extensive manual review.
 
 ### The Source-Grounded ScholarHub AI Approach
 ScholarHub AI addresses these workflows by combining federated multi-source search with a **source-grounded Retrieval-Augmented Generation (RAG)** pipeline.
 
-When a query is submitted, ScholarHub AI initiates parallel asynchronous requests across PubMed, arXiv, and OpenAlex. The retrieved results are deduplicated, enriched with verified citation counts, and matched against **SCImago Journal Rank (SJR) quartile indicators (Q1–Q4)** from a local pre-indexed dataset.
+When a query is submitted, ScholarHub AI initiates parallel asynchronous requests across OpenAlex, Crossref, arXiv, and DOAJ. The retrieved results are deduplicated, enriched with verified citation counts, and matched against **SCImago Journal Rank (SJR) quartile indicators (Q1–Q4)** from a local pre-indexed dataset.
 
 ### Core Capabilities and Technical Implementation
-- **Federated Parallel Search:** Retrieves metadata and abstracts from PubMed, arXiv, and OpenAlex concurrently, leveraging an asynchronous FastAPI backend and Upstash Redis caching for low-latency response times.
+- **Federated Parallel Search:** Retrieves metadata and abstracts from OpenAlex, Crossref, arXiv, and DOAJ concurrently, leveraging an asynchronous FastAPI backend and Upstash Redis caching for low-latency response times.
 - **Source-Grounded Research Auditor:** AI reasoning models (Standard, Advanced, and Deep modes) evaluate structured abstract payloads and metadata, designing synthesis outputs around verified paper identifiers.
 - **Visual Concept Topologies:** Renders interactive concept relationship trees and citation networks using Cytoscape.js and Apache ECharts.
 - **Multi-Format Reference Export:** Generates formatted bibliographies in standard styles including APA 7th, IEEE, Harvard, MLA, and BibTeX, alongside structured PDF and spreadsheet downloads.

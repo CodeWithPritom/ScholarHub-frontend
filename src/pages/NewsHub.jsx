@@ -173,7 +173,7 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
     "@type": "CollectionPage",
     "name": "Global Research Intelligence & Breakthrough Scientific News | ScholarHub AI",
     "url": "https://scholarhub-ai.com/news",
-    "description": "Autonomously aggregated and AI-summarized research news across ScienceDaily, MIT News, Phys.org, Medical Xpress, The Conversation, LSE, Carbon Brief, and Harvard Gazette.",
+    "description": "Autonomously aggregated and AI-summarized research news across ScienceDaily, MIT News, Phys.org, IEEE Spectrum, The Conversation, LSE, Carbon Brief, and Harvard Gazette.",
     "mainEntity": {
       "@type": "ItemList",
       "itemListElement": articles.slice(0, 15).map((art, idx) => ({
@@ -206,7 +206,7 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
     <WorkspaceLayout user={user} profile={profile} onLogout={onLogout} hideNav={true}>
       <SEOHead
         title="Scientific Discoveries & Research Intelligence Feed | ScholarHub AI"
-        description="Explore real-time autonomous AI summaries of scientific breakthroughs across medicine, engineering, chemistry, biology, and physics."
+        description="Explore real-time autonomous AI summaries of scientific breakthroughs across computer science, engineering, renewable energy, economics, and physics."
         canonicalPath="/news"
         schemaJson={newsSchema}
       />
@@ -225,7 +225,7 @@ const NewsHub = ({ user, profile, onLogout, liveUsersCount }) => {
               Scientific Discoveries & News
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium max-w-2xl">
-              Autonomously aggregated research updates across STEM, medicine, business, law, climate, and humanities from <strong className="text-slate-800">ScienceDaily</strong>, <strong className="text-slate-800">MIT News</strong>, <strong className="text-slate-800">Phys.org</strong>, <strong className="text-slate-800">Medical Xpress</strong>, <strong className="text-slate-800">The Conversation</strong>, and <strong className="text-slate-800">LSE</strong>.
+              Autonomously aggregated research updates across computer science, engineering, renewable energy, economics, law, and humanities from <strong className="text-slate-800">ScienceDaily</strong>, <strong className="text-slate-800">MIT News</strong>, <strong className="text-slate-800">Phys.org</strong>, <strong className="text-slate-800">Carbon Brief</strong>, <strong className="text-slate-800">The Conversation</strong>, and <strong className="text-slate-800">LSE</strong>.
             </p>
           </div>
 

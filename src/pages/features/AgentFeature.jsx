@@ -125,7 +125,7 @@ const AgentFeature = ({ user, profile, onLogout, liveUsersCount }) => {
                 <CheckCircle2 className="text-emerald-600 shrink-0 mt-0.5" size={18} />
                 <div className="space-y-0.5">
                   <h5 className="text-sm font-bold text-[#171717]">10-Stage ROS Ingestion</h5>
-                  <p className="text-xs text-slate-600">Sequentially scans, validates, deduplicates, and drafts paper syntheses.</p>
+                  <p className="text-xs text-slate-600">Sequentially scans, validates, deduplicates, and compiles structured evidence matrices and literature summaries.</p>
                 </div>
               </li>
               <li className="flex gap-3">

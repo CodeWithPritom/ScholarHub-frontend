@@ -38,7 +38,7 @@ export default function LabFiles() {
     type: 'dataset',
     version: 1,
     size_mb: 5.2,
-    tags: 'genomics, raw-data',
+    tags: 'benchmarks, raw-data',
     description: ''
   });
 
@@ -102,7 +102,7 @@ export default function LabFiles() {
           type: 'dataset',
           version: 1,
           size_mb: 5.2,
-          tags: 'genomics, raw-data',
+          tags: 'benchmarks, raw-data',
           description: ''
         });
       }
@@ -393,7 +393,7 @@ Status          : Cryptographically Verified & Immutable
                   <label className="text-xs font-bold text-[#525252] block mb-1">Tags (Comma-separated)</label>
                   <input
                     type="text"
-                    placeholder="e.g. crispr, transcriptomics"
+                    placeholder="e.g. machine-learning, energy-grid"
                     value={formData.tags}
                     onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
                     className="w-full px-3.5 py-2 border border-[#E5E5DF] rounded-xl text-xs text-[#171717] focus:outline-none focus:border-[#0F172A]"

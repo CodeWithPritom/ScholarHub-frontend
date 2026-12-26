@@ -45,7 +45,7 @@ export const PAGE_GUIDES = {
       {
         title: 'Unlimited, 100% Free Search',
         description:
-          'Search PubMed, arXiv, and OpenAlex together at 0 credits. Short 1–4 word academic keywords give the sharpest matches.',
+          'Search OpenAlex, Crossref, and arXiv together at 0 credits. Short 1–4 word academic keywords give the sharpest matches.',
         selector: '[data-tour="find-search-bar"]',
         placement: 'bottom',
       },
@@ -139,21 +139,21 @@ export const PAGE_GUIDES = {
       {
         title: 'Three Integrity & Writing Tools',
         description:
-          'Switch cleanly between AI Pattern Check ($0 local scan), Originality & Citations, and the Citation-Locked Academic Polisher.',
+          'Switch cleanly between Pattern Check ($0 local scan), Originality & Citations, and the Citation-Safe Editorial Clarity Checker.',
         selector: '[data-tour="writing-tabs"]',
         placement: 'bottom',
       },
       {
         title: 'Paste or Send From Research Agent',
         description:
-          'Paste your draft here—or click "Check & Polish Writing" on any Research Agent report to highlight stiff phrasing automatically.',
+          'Paste your manuscript excerpt here—or click "Check Clarity & Citations" on any Research Agent report to highlight repetitive phrasing automatically.',
         selector: '[data-tour="writing-editor"]',
         placement: 'bottom',
       },
       {
         title: 'Zero-Cost Checks & Citation Lock',
         description:
-          'Run pattern & citation checks at 0 credits, polish flagged sentences in one click, and confirm 100% of citations and numbers stayed intact.',
+          'Run pattern & citation checks at 0 credits, refine flagged sentences for clarity, and confirm 100% of citations and numbers stayed intact.',
         selector: '[data-tour="writing-actions"]',
         fallbackSelector: '[data-tour="writing-editor"]',
         placement: 'top',

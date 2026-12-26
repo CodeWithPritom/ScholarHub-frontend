@@ -157,7 +157,7 @@ const Navbar = ({ user, profile, onLogout, transparent = false }) => {
                       <PenTool size={16} strokeWidth={1.75} className="text-[#315CFF] shrink-0 mt-0.5" />
                       <div>
                         <div className="text-xs font-semibold text-[#0F172A]">Writing Studio</div>
-                        <div className="text-[11px] text-slate-500">Check AI patterns and polish prose safely</div>
+                        <div className="text-[11px] text-slate-500">Audit originality, clarity &amp; citation integrity</div>
                       </div>
                     </Link>
                     <Link
@@ -410,14 +410,16 @@ const Navbar = ({ user, profile, onLogout, transparent = false }) => {
                   <BookOpen size={16} strokeWidth={1.75} className="text-slate-500" />
                   <span>Research Guides</span>
                 </Link>
-                <Link
-                  to="/trials"
-                  onClick={closeMenus}
-                  className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <Activity size={16} strokeWidth={1.75} className="text-slate-500" />
-                  <span>Clinical Trials</span>
-                </Link>
+                {user && (
+                  <Link
+                    to="/trials"
+                    onClick={closeMenus}
+                    className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <Activity size={16} strokeWidth={1.75} className="text-slate-500" />
+                    <span>Clinical Trials</span>
+                  </Link>
+                )}
                 <Link
                   to="/pricing"
                   onClick={closeMenus}

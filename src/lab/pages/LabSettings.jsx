@@ -140,7 +140,7 @@ export default function LabSettings() {
             <input
               type="url"
               disabled={!isEditable}
-              placeholder="https://genomics.harvard.edu"
+              placeholder="https://cs.stanford.edu"
               value={form.website}
               onChange={(e) => setForm({ ...form, website: e.target.value })}
               className={`w-full px-3.5 py-2 border rounded-xl text-xs text-[#171717] focus:outline-none transition-colors ${

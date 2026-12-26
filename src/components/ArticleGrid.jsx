@@ -903,7 +903,7 @@ const ArticleGrid = ({
 
   const RESEARCH_TIPS = [
     "💡 Tip: Filter articles by SJR Journal Quartiles (Q1/Q2) for top-tier impact factor papers.",
-    "🧬 Fact: ScholarHub queries over 35 million PubMed records and 2.4 million arXiv preprints in real-time.",
+    "Fact: ScholarHub queries over 250 million peer-reviewed works across OpenAlex, Crossref, and arXiv in real-time.",
     "⚡ Tip: Select multiple papers and export them directly to Excel, CSV, or BibTeX format.",
     "🔬 Fact: Automated RAG synthesis extracts key findings, methodology & sample size from each abstract.",
     "🧠 Tip: Use the 'Auditor' tool to perform deep manuscript synthesis and methodology comparison."
@@ -940,7 +940,7 @@ const ArticleGrid = ({
     {
       level: "Level 1",
       title: "Index & Query Repositories",
-      desc: "Connecting to PubMed Central, arXiv & global academic indices...",
+      desc: "Connecting to OpenAlex, Crossref, arXiv & global academic indices...",
       icon: <Globe size={18} className="text-blue-600 animate-spin" />
     },
     {
@@ -1182,11 +1182,11 @@ const ArticleGrid = ({
               <p className="text-[11px] font-black uppercase tracking-widest text-slate-600 mb-3">Suggested Research Queries</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {[
-                  "CRISPR-Cas9 Gene Editing Innovations",
-                  "Deep Learning for Protein Structure Folding",
-                  "Single-Cell RNA Sequencing Cancer Genomics",
+                  "Transformer Quantization for Edge Inference",
+                  "Grid-Scale Renewable Battery Storage",
+                  "Carbon Pricing & Macroeconomic Policy",
                   "Quantum Computing Error Correction",
-                  "Transformer Models in Biomedical NLP"
+                  "Graph Neural Networks for Smart Grids"
                 ].map((suggestedQuery) => (
                   <button
                     key={suggestedQuery}

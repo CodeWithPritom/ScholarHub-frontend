@@ -17,7 +17,7 @@ const Footer = () => {
               </span>
             </Link>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Academic discovery, literature review, and writing integrity in one workspace for students, thesis writers, and faculty across disciplines.
+              Academic discovery, literature organization, and citation management in one workspace for students, thesis writers, and faculty across disciplines.
             </p>
             <div className="flex items-center gap-3 pt-1">
               <a

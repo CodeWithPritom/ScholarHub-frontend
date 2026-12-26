@@ -183,7 +183,7 @@ export const StatsAdvisorModal = ({ isOpen, onClose }) => {
     } else if (goal === 'survival') {
       return {
         title: "Kaplan-Meier Survival Analysis & Cox Proportional Hazards Model",
-        subtitle: "Analyzes time-to-event data with censoring (e.g. disease-free survival, device failure time).",
+        subtitle: "Analyzes time-to-event data with censoring (e.g. hardware reliability lifetime, customer retention duration).",
         altTitle: "Log-Rank Test (for group comparisons), Cox Model (for covariate adjustments).",
         assumptions: [
           "Censoring is non-informative (unrelated to probability of event occurrence)",

@@ -33,7 +33,7 @@ const PRINCIPLES_DATA = [
     category: "Foundation",
     icon: Target,
     color: "indigo",
-    content_bn: "ভালো গবেষণা শুরু হয় প্রশ্ন দিয়ে: 'কোন সমস্যাটি এখনো যথেষ্ট ভালোভাবে সমাধান হয়নি?' 'আমি CNN দিয়ে pneumonia detection করব'—এটি সাধারণ। কিন্তু 'কম মানের X-ray image এবং সীমিত computational resources-এর ক্ষেত্রে detection কীভাবে নির্ভরযোগ্য করা যায়?'—এটি research problem।",
+    content_bn: "ভালো গবেষণা শুরু হয় প্রশ্ন দিয়ে: 'কোন সমস্যাটি এখনো যথেষ্ট ভালোভাবে সমাধান হয়নি?' 'আমি CNN দিয়ে solar panel fault detection করব'—এটি সাধারণ। কিন্তু 'কম মানের aerial image এবং সীমিত edge computational resources-এর ক্ষেত্রে detection কীভাবে নির্ভরযোগ্য করা যায়?'—এটি research problem।",
     takeaway: "Start with an unsolved problem, not a trendy algorithm."
   },
   {
@@ -69,11 +69,11 @@ const PRINCIPLES_DATA = [
   {
     id: 6,
     title: "6. Precise Research Question",
-    subtitle: "Avoid vague topics like 'AI in Healthcare'.",
+    subtitle: "Avoid vague topics like 'AI in Energy'.",
     category: "Formulation",
     icon: Lightbulb,
     color: "sky",
-    content_bn: "'AI in healthcare' কোনো research question নয়; এটি একটি বিশাল ক্ষেত্র। কিন্তু 'Can a lightweight vision transformer maintain competitive diagnostic performance under limited computational resources?' একটি সুনির্দিষ্ট প্রশ্ন।",
+    content_bn: "'AI in energy' কোনো research question নয়; এটি একটি বিশাল ক্ষেত্র। কিন্তু 'Can a lightweight vision transformer maintain competitive grid fault-detection performance under limited computational resources?' একটি সুনির্দিষ্ট প্রশ্ন।",
     takeaway: "A precise question dictates your data, methods, and evaluation criteria."
   },
   {
@@ -133,7 +133,7 @@ const PRINCIPLES_DATA = [
     category: "Contribution",
     icon: Award,
     color: "emerald",
-    content_bn: "Accuracy ৯০.১% থেকে ৯০.৪% হলে তা statistically significant হতে পারে, কিন্তু বাস্তবে বিশাল computing cost থাকলে তা justified নয়। আবার high-stakes medical detection-এ ০.৫% উন্নতিও জীবন বাঁচাতে পারে।",
+    content_bn: "Accuracy ৯০.১% থেকে ৯০.৪% হলে তা statistically significant হতে পারে, কিন্তু বাস্তবে বিশাল computing cost থাকলে তা justified নয়। আবার safety-critical grid fault detection-এ ০.৫% উন্নতিও বড় বাস্তব প্রভাব ফেলতে পারে।",
     takeaway: "Demonstrate practical value alongside p-values."
   },
   {
@@ -163,7 +163,7 @@ const PRINCIPLES_DATA = [
     category: "Ethics",
     icon: HeartHandshake,
     color: "rose",
-    content_bn: "Human/medical data নিয়ে কাজ করলে informed consent, privacy, anonymization, IRB approval এবং conflict of interest নিশ্চিত করতে হবে। সঠিক গবেষণা নৈতিকতা যেকোনো পেপারের চেয়ে বড়।",
+    content_bn: "Human-subjects বা sensitive survey data নিয়ে কাজ করলে informed consent, privacy, anonymization, IRB approval এবং conflict of interest নিশ্চিত করতে হবে। সঠিক গবেষণা নৈতিকতা যেকোনো পেপারের চেয়ে বড়।",
     takeaway: "Ethical compliance precedes manuscript publication."
   },
   {
