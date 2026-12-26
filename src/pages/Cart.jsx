@@ -1,17 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Search, Edit3, Trash2, ArrowLeft, ArrowRight, ShieldCheck, 
-  Check, Loader2, Sparkles, AlertCircle, RefreshCw, Lock, 
-  FileText, User, Mail, Globe, CheckCircle2, ChevronRight, ShoppingBag,
+  Loader2, Sparkles, AlertCircle, RefreshCw, 
+  ShoppingBag,
   CreditCard, Phone
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { BASE_URL } from '../utils/api'
 import { trackEvent } from '../utils/analytics'
 import { USD_PRICES } from '../utils/paddle'
+import { invalidateWorkspaceCache } from '../utils/workspaceCache'
 import CheckoutModal from '../components/CheckoutModal'
 import SEOHead from '../components/SEOHead'
 import Footer from '../Footer'
@@ -87,18 +88,56 @@ const Cart = ({ user, profile }) => {
   useEffect(() => {
     window.scrollTo(0, 0)
 
-    // Handle return from Paddle Checkout redirect
-    if (searchParams.get('payment_success') === 'true') {
-      const pTier = (searchParams.get('tier') || 'pro').toUpperCase()
-      Promise.resolve().then(() => {
-        trackEvent('purchase', 'monetization', pTier, 1)
-        setUpgradedTierText(pTier)
-        setIsCelebrationOpen(true)
+    const ptxn = searchParams.get('_ptxn') || searchParams.get('transaction_id') || ''
+    const hasReturnFlag = searchParams.get('payment_success') === 'true' || Boolean(ptxn)
+    if (!hasReturnFlag) return
+
+    let active = true
+    const verifyReturn = async () => {
+      try {
+        if (ptxn && user?.id) {
+          const { data: { session } } = await supabase.auth.getSession()
+          if (session?.access_token) {
+            const res = await fetch(`${BASE_URL}/api/payment/verify-paddle-checkout`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${session.access_token}`,
+              },
+              body: JSON.stringify({
+                transaction_id: ptxn,
+                target_tier: (searchParams.get('tier') || 'pro').toLowerCase(),
+                duration: (searchParams.get('duration') || '1_month').toLowerCase(),
+              }),
+            })
+            if (res.ok && active) {
+              const vData = await res.json().catch(() => ({}))
+              const verifiedTier = String(vData.tier || searchParams.get('tier') || 'pro').toUpperCase()
+              invalidateWorkspaceCache('all')
+              window.dispatchEvent(new Event('profileUpdated'))
+              window.dispatchEvent(new Event('credits_updated'))
+              trackEvent('purchase', 'monetization', verifiedTier, 1)
+              setUpgradedTierText(verifiedTier)
+              setIsCelebrationOpen(true)
+              toast.success(`Payment verified! Activated ${verifiedTier} Scholar Tier.`)
+              return
+            }
+          }
+        }
+        // Never blindly celebrate from URL query params alone — refresh live profile & entitlements
+        invalidateWorkspaceCache('all')
         window.dispatchEvent(new Event('profileUpdated'))
-        toast.success(`Paddle payment confirmed! Activated ${pTier} Scholar Tier.`)
-      })
+        toast.info('Checking your live subscription status...')
+      } catch {
+        invalidateWorkspaceCache('all')
+        window.dispatchEvent(new Event('profileUpdated'))
+        toast.info('Checking your live subscription status...')
+      }
     }
-  }, [searchParams])
+
+    verifyReturn()
+    return () => { active = false }
+  }, [searchParams, user?.id])
 
   // Auto-apply ?coupon=CODE passed from Pricing / Gift Offer Popover / Sidebar
   useEffect(() => {
@@ -306,6 +345,12 @@ const Cart = ({ user, profile }) => {
       return
     }
 
+    if (!user?.id) {
+      toast.info('Please sign in or create a free account to continue to checkout.')
+      navigate(`/auth?redirect=${encodeURIComponent(`/cart?plan=${selectedTier}&duration=${selectedDuration}`)}`)
+      return
+    }
+
     // Open Dual Option Payment Modal (Paddle International vs bKash Local)
     setIsCheckoutModalOpen(true)
   }
@@ -345,7 +390,8 @@ const Cart = ({ user, profile }) => {
         setActiveCoupon(null)
         setCouponCode('')
 
-        // Dispatch instant event for sync
+        // Invalidate caches & dispatch instant event for sync
+        invalidateWorkspaceCache('all')
         window.dispatchEvent(new Event('profileUpdated'))
 
         toast.success(resData.message || `Activated ${selectedTier.toUpperCase()} successfully!`)

@@ -1,14 +1,16 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
-  CreditCard, Globe, ShieldCheck, Check, Copy, ExternalLink, 
+  CreditCard, ShieldCheck, Check, Copy, ExternalLink, 
   MessageSquare, Sparkles, Lock, ArrowRight, X, Loader2, 
-  Phone, Mail, Zap, CheckCircle2
+  Phone, CheckCircle2
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useNavigate } from 'react-router-dom'
 import { openPaddleCheckout, USD_PRICES } from '../utils/paddle'
 import { BASE_URL } from '../utils/api'
 import { supabase } from '../supabaseClient'
+import { invalidateWorkspaceCache } from '../utils/workspaceCache'
 
 export default function CheckoutModal({
   isOpen,
@@ -23,6 +25,7 @@ export default function CheckoutModal({
   profile = null,
   onSuccess = () => {}
 }) {
+  const navigate = useNavigate()
   const [selectedMethod, setSelectedMethod] = useState('paddle') // 'paddle' | 'bkash'
   const [isProcessingPaddle, setIsProcessingPaddle] = useState(false)
   const [copiedNumber, setCopiedNumber] = useState(false)
@@ -36,7 +39,6 @@ export default function CheckoutModal({
     : priceUsd
 
   const bkashNumber = '01853343176'
-  const supportEmail = 'arupbhowmikpritom@gmail.com'
 
   const durationLabel = duration === '1_month' 
     ? '1 Month' 
@@ -53,8 +55,15 @@ export default function CheckoutModal({
     setTimeout(() => setCopiedNumber(false), 2500)
   }
 
-  // 1. Paddle Checkout Action
+  // 1. Paddle Checkout Action (requires authenticated account)
   const handleLaunchPaddle = async () => {
+    if (!user?.id) {
+      toast.info('Please sign in or create a free account to continue with Paddle checkout.')
+      onClose()
+      navigate('/auth?redirect=%2Fpricing')
+      return
+    }
+
     setIsProcessingPaddle(true)
     try {
       await openPaddleCheckout({
@@ -64,13 +73,13 @@ export default function CheckoutModal({
         discountPercent: discountPercent,
         user: user,
         onSuccess: async (eventData) => {
-          toast.success('Paddle payment received! Confirming activation...')
-          const txId = eventData.transactionId
+          toast.success('Payment received! Confirming subscription activation...')
+          const txId = eventData?.transactionId
 
-          // Call backend verification
+          let verified = false
           try {
             const { data: { session } } = await supabase.auth.getSession()
-            if (session?.access_token) {
+            if (session?.access_token && txId) {
               const res = await fetch(`${BASE_URL}/api/payment/verify-paddle-checkout`, {
                 method: 'POST',
                 headers: {
@@ -85,21 +94,26 @@ export default function CheckoutModal({
               })
 
               if (res.ok) {
-                toast.success(`Activated ${plan.toUpperCase()} Scholar Tier successfully!`)
-                window.dispatchEvent(new Event('profileUpdated'))
-                if (onSuccess) onSuccess()
-                onClose()
-                return
+                verified = true
               }
             }
           } catch (verErr) {
-            console.warn('Backend verification call failed:', verErr)
+            console.warn('Backend verification call warning (webhook will also reconcile):', verErr)
           }
 
-          // Fallback UI success if event succeeded
+          invalidateWorkspaceCache('all')
           window.dispatchEvent(new Event('profileUpdated'))
-          if (onSuccess) onSuccess()
-          onClose()
+          window.dispatchEvent(new Event('credits_updated'))
+          setIsProcessingPaddle(false)
+
+          if (verified) {
+            toast.success(`Activated ${plan.toUpperCase()} Scholar Tier successfully!`)
+            if (onSuccess) onSuccess()
+            onClose()
+          } else {
+            toast.info('Payment received by Paddle. Your plan will activate automatically within moments.')
+            onClose()
+          }
         },
         onClose: () => {
           setIsProcessingPaddle(false)

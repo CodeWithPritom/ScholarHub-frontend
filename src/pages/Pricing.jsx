@@ -14,6 +14,7 @@ import SEOHead from '../components/SEOHead'
 import { BASE_URL } from '../utils/api'
 import { trackEvent } from '../utils/analytics'
 import CheckoutModal from '../components/CheckoutModal'
+import { USD_PRICES } from '../utils/paddle'
 import {
   fetchActivePromo,
   isPromoEligibleForTier,
@@ -33,6 +34,7 @@ const Pricing = ({ user, profile }) => {
   const userTier = (profile?.user_tier || profile?.tier || 'free').toLowerCase()
   const isAdmin = profile?.role === 'admin' || user?.email === 'arupbhowmikpritom@gmail.com'
   const [duration, setDuration] = useState('1_month') // '1_month', '3_months', '6_months', '1_year'
+  const [currency, setCurrency] = useState('USD') // 'USD' | 'BDT' — USD visible by default for global Paddle reviewers
   
   // Modals
   const [isStudentModalOpen, setStudentModalOpen] = useState(false)
@@ -167,6 +169,7 @@ const Pricing = ({ user, profile }) => {
   }, [dynamicTiers]);
 
   const formatBdt = (n) => `৳${Number(n || 0).toLocaleString('en-US')}`;
+  const formatUsd = (n) => `$${Number(n || 0).toFixed(2).replace(/\.00$/, '')}`;
 
   const getDynamicPlanMeta = (tierId, fallbackPrices, fallbackCredits, fallbackDesc) => {
     const dyn = tierMap[tierId];
@@ -177,14 +180,29 @@ const Pricing = ({ user, profile }) => {
     const curPrice = Number(durJson?.[duration]?.price_bdt ?? (duration === '1_month' ? m1 : fallbackPrices[duration]));
     const monthsMult = duration === '3_months' ? 3 : duration === '6_months' ? 6 : duration === '1_year' ? 12 : 1;
     const fullMulti = m1 * monthsMult;
-    const pctSave = monthsMult > 1 && fullMulti > curPrice ? Math.round(((fullMulti - curPrice) / fullMulti) * 100) : 0;
+    const bdtPctSave = monthsMult > 1 && fullMulti > curPrice ? Math.round(((fullMulti - curPrice) / fullMulti) * 100) : 0;
+
+    // Exact USD price synced with Paddle catalog (0 for free tier)
+    const pkgKey = `${tierId}_${duration}`;
+    const usdM1 = tierId === 'free' ? 0 : Number(dyn?.monthly_price_usd || USD_PRICES[`${tierId}_1_month`] || 0);
+    const curUsd = tierId === 'free'
+      ? 0
+      : Number(USD_PRICES[pkgKey] ?? (duration === '1_month' ? usdM1 : usdM1 * monthsMult));
+    const fullUsdMulti = usdM1 * monthsMult;
+    const usdPctSave = monthsMult > 1 && fullUsdMulti > curUsd ? Math.round(((fullUsdMulti - curUsd) / fullUsdMulti) * 100) : 0;
+    const effectivePctSave = Number(durJson?.[duration]?.discount_percent || (currency === 'USD' ? usdPctSave : bdtPctSave) || bdtPctSave);
+
     return {
       credits,
       desc,
       priceNum: curPrice,
+      usdPriceNum: curUsd,
       priceStr: formatBdt(curPrice),
+      usdPriceStr: formatUsd(curUsd),
       originalPriceStr: monthsMult > 1 && fullMulti > curPrice ? formatBdt(fullMulti) : null,
-      savingsStr: pctSave > 0 ? `Save ${pctSave}%` : null,
+      originalUsdPriceStr: monthsMult > 1 && fullUsdMulti > curUsd ? formatUsd(fullUsdMulti) : null,
+      savingsPct: effectivePctSave,
+      savingsStr: effectivePctSave > 0 ? `Save ${effectivePctSave}%` : null,
       dailyPdfs: Number(dyn?.daily_pdf_upload_limit || (tierId === 'pro' ? 15 : tierId === 'starter' ? 9 : 3)),
       maxPdfMb: Math.min(25, Number(dyn?.max_pdf_size_mb || 25)),
     };
@@ -194,12 +212,33 @@ const Pricing = ({ user, profile }) => {
   const starterMeta = getDynamicPlanMeta('starter', { '1_month': 199, '3_months': 499, '6_months': 899, '1_year': 1499 }, 1500, 'High-speed synthesis & Writing Studio for active university researchers.');
   const proMeta = getDynamicPlanMeta('pro', { '1_month': 499, '3_months': 1299, '6_months': 2399, '1_year': 3999 }, 3000, 'The complete AI Research Mentor & Writing Studio suite for PhDs and faculty.');
 
+  // Dynamic duration tab badges (computed from live Starter/Pro configs so Starter & Pro never misstate savings)
+  const getDurationMaxSaveBadge = (durId) => {
+    if (durId === '1_month') return null;
+    const calcPct = (tid, fb1, fbCur) => {
+      const dyn = tierMap[tid];
+      const durJson = dyn?.durations_pricing_json || {};
+      const explicit = Number(durJson?.[durId]?.discount_percent || 0);
+      if (explicit > 0) return explicit;
+      const m1 = Number(dyn?.monthly_price_bdt ?? durJson?.['1_month']?.price_bdt ?? fb1);
+      const cur = Number(durJson?.[durId]?.price_bdt ?? fbCur);
+      const mult = durId === '3_months' ? 3 : durId === '6_months' ? 6 : 12;
+      return m1 * mult > cur ? Math.round(((m1 * mult - cur) / (m1 * mult)) * 100) : 0;
+    };
+    const sPct = calcPct('starter', 199, durId === '3_months' ? 499 : durId === '6_months' ? 899 : 1499);
+    const pPct = calcPct('pro', 499, durId === '3_months' ? 1299 : durId === '6_months' ? 2399 : 3999);
+    const maxPct = Math.max(sPct, pPct);
+    return maxPct > 0 ? `Up to ${maxPct}% off` : null;
+  };
+
   // Core 3 Individual Academic Plans (100% aligned with backend enforcement & Admin Tiers config)
   const plans = [
     {
       id: 'free',
       name: 'FREE',
       price: freeMeta.priceStr,
+      usdPrice: freeMeta.usdPriceStr,
+      usdPriceNum: 0,
       description: freeMeta.desc,
       weeklyZaps: freeMeta.credits,
       features: [
@@ -226,9 +265,12 @@ const Pricing = ({ user, profile }) => {
       id: 'starter',
       name: 'STARTER',
       price: starterMeta.priceStr,
+      usdPrice: starterMeta.usdPriceStr,
+      usdPriceNum: starterMeta.usdPriceNum,
       basePriceNum: starterMeta.priceNum,
       period: duration === '1_month' ? '/mo' : duration === '3_months' ? '/3 mo' : duration === '6_months' ? '/6 mo' : '/yr',
       originalPrice: starterMeta.originalPriceStr,
+      originalUsdPrice: starterMeta.originalUsdPriceStr,
       savings: starterMeta.savingsStr,
       description: starterMeta.desc,
       weeklyZaps: starterMeta.credits,
@@ -254,8 +296,11 @@ const Pricing = ({ user, profile }) => {
       id: 'pro',
       name: 'PRO',
       price: proMeta.priceStr,
+      usdPrice: proMeta.usdPriceStr,
+      usdPriceNum: proMeta.usdPriceNum,
       basePriceNum: proMeta.priceNum,
       originalPrice: proMeta.originalPriceStr,
+      originalUsdPrice: proMeta.originalUsdPriceStr,
       savings: proMeta.savingsStr,
       period: duration === '1_month' ? '/mo' : duration === '3_months' ? '/3 mo' : duration === '6_months' ? '/6 mo' : '/yr',
       description: proMeta.desc,
@@ -374,33 +419,55 @@ const Pricing = ({ user, profile }) => {
             </div>
           )}
 
-          {/* 4 Clean Duration Tabs (1M, 3M, 6M, 1Y) */}
-          <div className="mt-8 inline-flex p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 flex-wrap justify-center gap-1 shadow-inner">
-            {[
-              { id: '1_month', label: '1 Month', badge: null },
-              { id: '3_months', label: '3 Months', badge: 'Save 16%' },
-              { id: '6_months', label: '6 Months', badge: 'Save 25%' },
-              { id: '1_year', label: '1 Year', badge: 'Save 37%' }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setDuration(tab.id)}
-                className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
-                  duration === tab.id
-                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 scale-[1.02]'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                }`}
-              >
-                {tab.label}
-                {tab.badge && (
-                  <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-                    tab.id === '1_year' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                  }`}>
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+          {/* Currency Toggle + 4 Clean Duration Tabs (1M, 3M, 6M, 1Y) */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div className="inline-flex p-1 bg-slate-100/90 rounded-2xl border border-slate-200/80 shadow-inner">
+              {[
+                { id: 'USD', label: 'USD ($)' },
+                { id: 'BDT', label: 'BDT (৳)' },
+              ].map((cur) => (
+                <button
+                  key={cur.id}
+                  type="button"
+                  onClick={() => setCurrency(cur.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                    currency === cur.id
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {cur.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 flex-wrap justify-center gap-1 shadow-inner">
+              {[
+                { id: '1_month', label: '1 Month', badge: null },
+                { id: '3_months', label: '3 Months', badge: getDurationMaxSaveBadge('3_months') },
+                { id: '6_months', label: '6 Months', badge: getDurationMaxSaveBadge('6_months') },
+                { id: '1_year', label: '1 Year', badge: getDurationMaxSaveBadge('1_year') }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setDuration(tab.id)}
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
+                    duration === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 scale-[1.02]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.badge && (
+                    <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
+                      tab.id === '1_year' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                    }`}>
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -416,8 +483,18 @@ const Pricing = ({ user, profile }) => {
             const discountedNum = hasAppliedDiscount
               ? Math.max(0, Math.round(plan.basePriceNum * (1 - discPct / 100)))
               : null
-            const displayPrice = hasAppliedDiscount ? formatBdt(discountedNum) : plan.price
-            const displayOriginal = hasAppliedDiscount ? plan.price : plan.originalPrice
+            const discountedUsdNum = hasAppliedDiscount && plan.usdPriceNum > 0
+              ? Math.max(0.5, +(plan.usdPriceNum * (1 - discPct / 100)).toFixed(2))
+              : null
+            const displayBdt = hasAppliedDiscount ? formatBdt(discountedNum) : plan.price
+            const displayUsd = hasAppliedDiscount ? formatUsd(discountedUsdNum) : plan.usdPrice
+            const displayPrice = currency === 'USD' ? displayUsd : displayBdt
+            const displaySecondary = plan.id === 'free'
+              ? null
+              : (currency === 'USD' ? `${displayBdt} BDT (local)` : `${displayUsd} USD via Paddle`)
+            const displayOriginal = currency === 'USD'
+              ? (hasAppliedDiscount ? plan.usdPrice : plan.originalUsdPrice)
+              : (hasAppliedDiscount ? plan.price : plan.originalPrice)
 
             return (
             <div 
@@ -459,6 +536,11 @@ const Pricing = ({ user, profile }) => {
                       <span className="text-4xl lg:text-5xl font-black text-slate-900 tracking-tight tabular-nums">{displayPrice}</span>
                       {plan.period && <span className="text-slate-500 font-bold text-xs">{plan.period}</span>}
                     </div>
+                    {displaySecondary && (
+                      <span className="text-[11px] font-semibold text-slate-500 mt-1 tabular-nums">
+                        {displaySecondary}
+                      </span>
+                    )}
 
                     {hasAppliedDiscount ? (
                       <span className="text-[11px] font-bold text-emerald-700 mt-1">
@@ -519,6 +601,11 @@ const Pricing = ({ user, profile }) => {
                     <button
                       type="button"
                       onClick={() => {
+                        if (!user?.id) {
+                          toast.info('Please sign in or create a free account to continue to checkout.')
+                          navigate('/auth?redirect=%2Fpricing')
+                          return
+                        }
                         trackEvent('upgrade_click', 'monetization', plan.id || 'quick_checkout', 1)
                         setCheckoutModalPlan({
                           ...plan,

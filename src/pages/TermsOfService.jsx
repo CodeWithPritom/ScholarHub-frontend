@@ -1,9 +1,9 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
-  ArrowLeft, CheckCircle2, Shield, AlertTriangle, BookOpen, 
-  FileText, Scale, Lock, RefreshCw, Cpu, Layers, 
+  CheckCircle2, Shield, AlertTriangle, BookOpen, 
+  FileText, Scale, Lock, Cpu, 
   Mail, UserCheck, ShieldAlert, Sparkles, Globe
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
@@ -34,7 +34,7 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               <Scale size={13} />
               <span>Official Academic Terms</span>
             </div>
-            <span className="text-xs font-bold text-slate-400">Updated: August 2026</span>
+            <span className="text-xs font-bold text-slate-400">Updated: December 2026</span>
           </div>
 
           <div className="space-y-3">
@@ -47,7 +47,7 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-6 pt-2 text-xs font-bold text-slate-500 border-t border-slate-100">
-            <div>Last Updated: <span className="text-slate-900">August 2026</span></div>
+            <div>Last Updated: <span className="text-slate-900">December 2026</span></div>
             <div>Platform: <span className="text-slate-900">ScholarHub AI</span></div>
             <div>Official Domain: <span className="text-blue-600 font-semibold">scholarhub-ai.com</span></div>
           </div>
@@ -148,10 +148,11 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               ScholarHub AI offers both Free access and paid subscription tiers (such as Starter and Pro plans).
             </p>
             <div className="space-y-3 text-sm sm:text-base text-slate-700">
-              <p>• <strong>Compute Credits (Zaps):</strong> Plans allocate monthly compute credits for heavy AI workflows. Unused credits expire at the end of the active billing cycle.</p>
-              <p>• <strong>Renewals & Cancellations:</strong> Paid plans are billed on a recurring monthly or annual basis. You can manage or cancel your subscription at any time via your <Link to="/profile" className="text-blue-600 font-bold hover:underline">Profile</Link>.</p>
-              <p>• <strong>Manual & Local Payments:</strong> Subscriptions activated via local channels (such as bKash, Nagad, bank transfer, or card) are confirmed via email upon verification.</p>
-              <p>• <strong>Refunds:</strong> If you encounter technical defects preventing usage within 7 days of activation, you may contact support for a refund or credit adjustment.</p>
+              <p>• <strong>Merchant of Record (International Payments):</strong> <strong>Paddle.com</strong> acts as the Merchant of Record for all international card, PayPal, Apple Pay, and Google Pay orders on ScholarHub AI. Paddle handles checkout, sales tax/VAT compliance, invoicing, and refunds in accordance with Paddle&apos;s Buyer Terms.</p>
+              <p>• <strong>Weekly Compute Credits (Zaps):</strong> Plans allocate weekly compute credits that refresh every 7 days for heavy AI synthesis workflows. Unused credits reset at the start of each new 7-day cycle.</p>
+              <p>• <strong>Renewals &amp; Cancellations:</strong> Paid plans are billed on a recurring cycle (1 month, 3 months, 6 months, or 1 year). You can manage or cancel your subscription at any time via your <Link to="/profile" className="text-blue-600 font-bold hover:underline">Profile</Link>, your Paddle receipt portal, or by emailing <a href="mailto:admin@scholarhub-ai.com" className="text-blue-600 font-bold hover:underline">admin@scholarhub-ai.com</a>.</p>
+              <p>• <strong>Local Manual Payments (Bangladesh):</strong> Optional local payments inside Bangladesh (bKash, Nagad, Rocket, or local bank transfer) are processed directly by ScholarHub AI and confirmed upon verification.</p>
+              <p>• <strong>14-Day Refund Policy:</strong> Purchases are covered by our <strong>14-day refund window</strong>. Please review our full <Link to="/refund" className="text-blue-600 font-bold hover:underline">Refund Policy</Link> for complete details on Paddle and local payment refunds.</p>
             </div>
           </div>
 
@@ -161,15 +162,15 @@ const TermsOfService = ({ user, profile, onLogout, liveUsersCount }) => {
               <div className="p-2 rounded-xl bg-red-50 text-red-600">
                 <ShieldAlert size={20} />
               </div>
-              <h2 className="text-xl font-bold text-[#0F172A]">7. Fair Use & 2-Device Concurrency Policy</h2>
+              <h2 className="text-xl font-bold text-[#0F172A]">7. Fair Use &amp; Account Security Policy</h2>
             </div>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              To protect platform stability and ensure fair use of cloud compute:
+              To protect platform stability and ensure fair use of cloud compute across all researchers:
             </p>
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-700 space-y-2">
-              <p>• Each individual account is permitted a maximum of <strong>two (2) concurrent active device sessions</strong> (e.g., your laptop and your mobile/tablet).</p>
-              <p>• Logging into a third device will prompt you to manage and disconnect an older session.</p>
-              <p>• Sharing account credentials or reselling access is strictly prohibited and may result in account suspension.</p>
+              <p>• Active sessions are protected with automated account-security controls; you may review and revoke active sessions anytime in Settings.</p>
+              <p>• Sharing individual account credentials outside an approved <strong>Family / Study Share</strong> group or licensed <strong>Research Lab</strong> is prohibited.</p>
+              <p>• Automated scraping, commercial reselling, or attempting to bypass billing or rate-limit controls may result in account suspension.</p>
             </div>
           </div>
 

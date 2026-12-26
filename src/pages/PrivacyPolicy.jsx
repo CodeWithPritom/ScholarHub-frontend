@@ -1,9 +1,9 @@
-import React, { useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
-  ArrowLeft, ShieldCheck, Lock, Eye, Key, FileText, 
-  Database, Server, Cpu, RefreshCw, UserCheck, ShieldAlert, 
+  ShieldCheck, Lock, Eye, Key, 
+  Database, Server, UserCheck, ShieldAlert, 
   Mail, Sparkles, Globe, Trash2, CheckCircle2
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
@@ -34,7 +34,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
               <ShieldCheck size={13} />
               <span>Privacy & Security Governance</span>
             </div>
-            <span className="text-xs font-bold text-slate-400">Updated: August 2026</span>
+            <span className="text-xs font-bold text-slate-400">Updated: December 2026</span>
           </div>
 
           <div className="space-y-3">
@@ -47,7 +47,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-6 pt-2 text-xs font-bold text-slate-500 border-t border-slate-100">
-            <div>Last Updated: <span className="text-slate-900">August 2026</span></div>
+            <div>Last Updated: <span className="text-slate-900">December 2026</span></div>
             <div>Zero-Training: <span className="text-emerald-700 font-semibold">Active</span></div>
             <div>Official Domain: <span className="text-blue-600 font-semibold">scholarhub-ai.com</span></div>
           </div>
@@ -102,8 +102,8 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
                 <p>Search queries, research prompts, PDF manuscripts uploaded for analysis, and saved bookmarks.</p>
               </div>
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                <span className="font-bold text-slate-900">C. Device & Usage Telemetry</span>
-                <p>Browser type, device ID token, and IP address for rate-limiting, security, and the 2-device policy.</p>
+                <span className="font-bold text-slate-900">C. Device &amp; Usage Telemetry</span>
+                <p>Browser type, session security token, and IP address for rate-limiting, fraud prevention, and session security.</p>
               </div>
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                 <span className="font-bold text-slate-900">D. Billing Metadata</span>
@@ -126,7 +126,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
             <ul className="list-disc pl-6 text-sm sm:text-base text-slate-700 space-y-2">
               <li>Executing literature searches across open-access databases (PubMed, arXiv, OpenAlex, etc.).</li>
               <li>Generating AI summaries, comparative synthesis matrixes, and citation references.</li>
-              <li>Managing your account status, monthly compute credits (Zaps), and subscription validity.</li>
+              <li>Managing your account status, weekly compute credits (Zaps), and subscription validity.</li>
               <li>Sending essential service notifications (such as plan upgrade confirmations and expiry reminders).</li>
               <li>Preventing unauthorized access, fraudulent activity, and cyber attacks.</li>
             </ul>
@@ -177,7 +177,10 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
               We work with trusted enterprise cloud infrastructure providers to run ScholarHub AI:
             </p>
             <div className="space-y-2 text-xs sm:text-sm text-slate-700 bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <p>• <strong>Database & Authentication:</strong> Securely managed via Supabase with row-level security.</p>
+              <p>• <strong>Merchant of Record &amp; Payment Processing:</strong> International payments (cards, PayPal, Apple Pay, Google Pay), sales tax/VAT compliance, invoicing, and refunds are processed by <strong>Paddle.com</strong> under{' '}
+                <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-600 font-semibold hover:underline">Paddle&apos;s Privacy Policy</a>. ScholarHub AI never receives or stores your raw credit card numbers.
+              </p>
+              <p>• <strong>Database &amp; Authentication:</strong> Securely managed via Supabase with row-level security.</p>
               <p>• <strong>Fast In-Memory Cache:</strong> Ephemeral query acceleration managed via Upstash.</p>
               <p>• <strong>Transactional Email:</strong> Notification emails dispatched securely via Resend API (<code className="text-slate-800">admin@scholarhub-ai.com</code>).</p>
               <p>• <strong>Cloud Hosting:</strong> Web interface and API hosted on enterprise edge networks.</p>
@@ -225,7 +228,7 @@ const PrivacyPolicy = ({ user, profile, onLogout, liveUsersCount }) => {
               <h2 className="text-xl font-bold text-[#0F172A]">9. Cookies & Local Storage</h2>
             </div>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              ScholarHub AI uses browser LocalStorage strictly for essential functions, such as remembering your logged-in session, active device token for the 2-device policy, and UI display preferences. We do <strong>not</strong> use third-party advertising cookies, cross-site trackers, or commercial tracking pixels.
+              ScholarHub AI uses essential browser storage to keep you signed in, protect session security, and remember workspace preferences. Optional analytics cookies are controlled by our Cookie Preferences banner and disabled by default until you consent. We do <strong>not</strong> sell your data or use third-party advertising trackers.
             </p>
           </div>
 
